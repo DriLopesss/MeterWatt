@@ -3,11 +3,15 @@
 Recebe as leituras que o ESP32 publica por MQTT, guarda cada uma num CSV e serve
 o painel web e uma API HTTP.
 
-Aceita dois tipos de medidor:
-  * PZEM-004T v3 (firmware/mwatt_pzem): tensão, corrente, potência ativa (W),
-    energia (Wh do contador do módulo), frequência e fator de potência.
-  * ACS712 (firmware/mwatt): só corrente. A potência é aparente (VA) e o consumo
-    é uma ESTIMATIVA. O painel mostra isso com o rótulo "estimado".
+Medidor principal: PZEM-004T v3 (firmware/mwatt_pzem). Tudo vem medido pelo módulo,
+nada é estimado com tensão fixa:
+  * tensao_v, corrente_a, potencia_w (potência ATIVA), frequencia_hz e fp;
+  * energia_wh: o contador de energia do próprio PZEM. O consumo de hoje e o custo
+    saem da diferença entre leituras desse contador.
+A potência aparente (VA) é só informativa: tensão medida × corrente medida.
+
+Compatibilidade: leituras do primeiro protótipo com ACS712 (firmware/legado/mwatt,
+só corrente) ainda são aceitas, marcadas como tipo "corrente" e energia "estimada".
 
 Configuração por variáveis de ambiente (veja o README):
   MQTT_HOST, MQTT_PORTA, MQTT_USUARIO, MQTT_SENHA, TARIFA_KWH,

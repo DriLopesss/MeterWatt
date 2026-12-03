@@ -17,7 +17,7 @@ O **MeterWatt** nasceu da necessidade de transformar a relação entre consumido
 ## 📂 Estrutura do Repositório
 
 *   [**📁 firmware/mwatt_pzem**](./firmware/mwatt_pzem): firmware do ESP32 com o **PZEM-004T v3.0**. Mede tensão, corrente, potência ativa, energia, frequência e fator de potência.
-*   [**📁 firmware/mwatt**](./firmware/mwatt): firmware anterior, com o sensor de corrente ACS712. Só mede corrente (potência aparente estimada).
+*   [**📁 firmware/legado/mwatt**](./firmware/legado/mwatt): **não use com o PZEM.** Firmware do primeiro protótipo, com o sensor de corrente ACS712 (só corrente e potência aparente estimada). Fica guardado só como histórico.
 *   [**📁 src**](./src): backend em Python. Recebe as leituras por MQTT, grava um CSV e serve o **painel web** e a API.
 *   [**📁 tools**](./tools): simulador de PZEM, para testar tudo sem o hardware.
 *   [**📁 android**](./android): gera o app Android da Play Store a partir do site (compilado pelo GitHub).
@@ -223,8 +223,9 @@ python tools/calibrar.py relatorio
 
 Ele cruza as leituras do backend (`src/leituras.csv`) com as medidas anotadas (`docs/calibracao-medidas.csv`) e escreve `docs/calibracao.md`, com o erro de cada carga e se ficou dentro da meta de 5%. Para outra meta, use `--meta 2`. Se as leituras forem do simulador, o relatório avisa que não vale como calibração.
 
-### 6. Firmware do ACS712 (versão anterior)
-1. Copie `firmware/mwatt/config.example.h` para `firmware/mwatt/config.h` e preencha.
+### 6. Firmware do ACS712 (primeiro protótipo, só histórico)
+Não serve para o PZEM. Para o PZEM use `firmware/mwatt_pzem`.
+1. Copie `firmware/legado/mwatt/config.example.h` para `firmware/legado/mwatt/config.h` e preencha.
 2. Confira o `FATOR_DIVISOR`: o ACS712 alimentado em 5 V pode passar de 3,3 V na saída, e o ESP32 não aceita isso no pino.
 3. **Ruído:** sem nenhuma carga, anote o maior `irms_a` que aparece. Coloque em `LIMIAR_RUIDO_A` um valor um pouco acima dele.
 4. **Ganho:** com uma carga resistiva conhecida, calcule `AJUSTE_CALIBRACAO = corrente do alicate / irms_a do MeterWatt` e grave de novo.

@@ -3,8 +3,7 @@
 Guia para quem recebeu o ESP32 e o PZEM e vai testar num computador com Windows sem nada instalado.
 Leva umas 3 horas. **A parte da rede elétrica só com eletricista.**
 
-> **Atenção ao ramo:** o código novo ainda não está no `main`. Use o ramo **`bloco25-eletrico`** (é o
-> que o comando `git checkout` abaixo faz). No GitHub, escolha esse ramo no seletor de branch para ler os arquivos.
+> O código do PZEM está no ramo principal (`main`). Baixar o ZIP pela página do repositório já traz a versão certa.
 
 ## Regras de segurança
 
@@ -38,7 +37,6 @@ BSS138 (4 canais) e fios jumper; multímetro e alicate amperímetro True RMS; um
 cd "$HOME\Documents"
 git clone https://github.com/DriLopesss/MeterWatt.git
 cd MeterWatt
-git checkout bloco25-eletrico
 pip install -r src\requirements.txt
 python tools\bancada.py
 ```
@@ -51,7 +49,7 @@ Abra http://localhost:8000, crie uma conta e confirme pelo link que aparece na j
 
 ## 3. Gravar o ESP32 e parear (sem o PZEM)
 
-1. Na Arduino IDE, abra `firmware\mwatt_pzem\mwatt_pzem.ino`, escolha **ESP32 Dev Module** e a porta COM, e grave.
+1. Na Arduino IDE, abra `firmware\mwatt_pzem\mwatt_pzem.ino` (nunca o da pasta `firmware\legado`, que é do ACS712 e não cria a rede `MeterWatt-XXXX`), escolha **ESP32 Dev Module** e a porta COM, e grave.
    Se travar em `Connecting....`, segure o botão **BOOT** da placa.
 2. Serial Monitor em **115200**: aparece `MeterWatt v3.6.0` e a rede `MeterWatt-XXXX`.
 3. No site: **Medidores → Adicionar medidor**. Deixe o código na tela.
@@ -97,6 +95,7 @@ O eletricista liga os bornes de tensão (com disjuntor ou fusível próprio) e p
 
 | O que aparece | O que fazer |
 |---|---|
+| A rede `MeterWatt-XXXX` não aparece | Firmware errado gravado (confira `MeterWatt v3.6.0` no Serial Monitor) ou Wi-Fi antigo salvo na placa: aperte o BOOT rapidinho; se não abrir, segure 6 s |
 | Nenhuma porta COM | Troque o cabo; instale o driver CP210x ou CH340 |
 | `[broker] RECUSOU` | A senha MQTT do medidor não é a desta máquina (gravado em outro computador?): grave o ESP32 de novo com o `config.h` daqui |
 | "A porta 1883 já está em uso" | Mosquitto antigo aberto: `Get-Process mosquitto -ErrorAction SilentlyContinue \| Stop-Process -Force` (ou `net stop mosquitto` como administrador) |

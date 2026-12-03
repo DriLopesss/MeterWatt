@@ -1,5 +1,6 @@
 # Credenciais do firmware: nunca versionar
 firmware/*/config.h
+firmware/**/config.h
 firmware/config.h
 # Leituras gravadas pelo backend (dados de consumo são dados pessoais)
 leituras*.csv
