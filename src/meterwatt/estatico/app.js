@@ -496,6 +496,7 @@ async function telaPainel() {
     if (document.hidden) return;
     atualizarMeta().catch(() => {});
     atualizarPerfil().catch(() => {});
+    atualizarDias().catch(() => {});            // a barra de hoje cresce ao longo do dia
     atualizarFantasma().then(() => (estado.casa ? null : atualizarEconomiaPainel())).catch(() => {});
   }, 60000));
 }
@@ -829,8 +830,8 @@ async function telaMedidores() {
     if (document.hidden || $(".renomear:not([hidden])")) return;
     voltas++;
     desenharMedidores(true).then(() => {
-      if (voltas % 10) return;
-      // A cada 30 s, o gráfico das últimas 2 horas anda junto com os números.
+      if (voltas % 3) return;
+      // A cada 9 s, o gráfico das últimas 2 horas anda junto com os números.
       $$("#lista-medidores .medidor").forEach((cartao) => {
         const id = cartao.dataset.id;
         if ((estado.periodo[id] || "2h") === "2h") desenharGrafico($(".grafico-linha", cartao), id, "2h");

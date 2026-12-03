@@ -717,7 +717,9 @@
       if (i && p[0] - pts[i - 1][0] > BURACO[periodo]) trechos.push([]);
       trechos[trechos.length - 1].push(p);
     });
-    const desenhoLinha = s("g", { class: semMovimento ? null : "linha-entra" });
+    // A linha "se desenha" só na primeira vez; nas atualizações ao vivo ela só anda, sem piscar.
+    const desenhoLinha = s("g", { class: semMovimento || caixa.dataset.linhaDesenhada === periodo ? null : "linha-entra" });
+    caixa.dataset.linhaDesenhada = periodo;
     for (const t of trechos) {
       const caminho = t.map((p, i) => `${i ? "L" : "M"}${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`).join("");
       desenhoLinha.append(
