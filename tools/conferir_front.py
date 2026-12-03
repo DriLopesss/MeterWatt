@@ -120,6 +120,9 @@ def link_do_email(caixa, assunto, rota, esperar=8.0):
 
 def nova_pagina(c, navegador, **opcoes):
     contexto = navegador.new_context(**opcoes)
+    # O container do teste tem poucos núcleos e o app desligaria os efeitos pesados ("aparelho fraco"):
+    # finge um computador comum, para conferir os efeitos também.
+    contexto.add_init_script("Object.defineProperty(navigator, 'hardwareConcurrency', { get: () => 8 })")
     p = contexto.new_page()
     p.on("pageerror", lambda e: c.erros_js.append(f"pageerror: {e}"))
 
@@ -228,6 +231,56 @@ def conferir(c, navegador, url, caixa):
         assert len(set(vistos)) >= 5, f"os passos não mudaram: {vistos}"
         assert p.locator(".fuga-visor.solta").count(), "o visor não saiu do palco no fim"
         assert p.locator(".vitrine-modelo .face").count() > 40, "o medidor 3D não foi montado"
+
+    @c.item("F07", "Abertura: a tela nasce de um círculo (clip-path) e a abertura some sozinha")
+    def _():
+        q = nova_pagina(c, navegador, viewport={"width": 1280, "height": 800})
+        q.goto(url + "/#inicio")
+        q.wait_for_timeout(200)
+        assert q.locator(".abertura").count(), "a abertura não apareceu"
+        q.wait_for_timeout(2200)
+        assert not q.locator(".abertura").count(), "a abertura não saiu"
+        visivel(q, "#area-inicio h1")
+        q.reload()
+        q.wait_for_timeout(200)
+        assert not q.locator(".abertura").count(), "a abertura repetiu na mesma aba"
+        q.context.close()
+
+    @c.item("F08", "Raio-x elétrico: o ponteiro abre a fiação da casa no topo da página inicial")
+    def _():
+        p.goto(url + "/#inicio")
+        p.evaluate("scrollTo(0, 0)")
+        p.wait_for_timeout(1200)
+        b = p.locator(".heroi").bounding_box()
+        p.mouse.move(b["x"] + b["width"] * 0.3, b["y"] + b["height"] * 0.4)
+        p.mouse.move(b["x"] + b["width"] * 0.35, b["y"] + b["height"] * 0.45)
+        p.wait_for_timeout(600)
+        raio = p.evaluate("parseFloat(getComputedStyle(document.querySelector('.heroi .raio-x')).getPropertyValue('--rx-r'))")
+        assert raio > 40, f"a janela do raio-x não abriu ({raio})"
+        p.mouse.move(2, 2)
+
+    @c.item("F09", "Papel de parede: clicar num objeto do fundo desfaz em faíscas e ele volta depois")
+    def _():
+        p.goto(url + "/#entrar")
+        p.wait_for_timeout(1500)
+        for _ in range(40):
+            for par in (p.get_attribute("#papel-de-parede", "data-todos") or "").split(";"):
+                if not par:
+                    continue
+                x, y = map(int, par.split(","))
+                if not (0 < x < 1280 and 0 < y < 900):
+                    continue
+                p.mouse.click(x, y)
+                p.wait_for_timeout(60)
+                if p.get_attribute("#papel-de-parede", "data-desfeitos"):
+                    break
+            if p.get_attribute("#papel-de-parede", "data-desfeitos"):
+                break
+            p.wait_for_timeout(250)
+        assert p.get_attribute("#papel-de-parede", "data-desfeitos"), "nenhum objeto do fundo respondeu ao clique"
+        antes = int(p.get_attribute("#papel-de-parede", "data-objetos"))
+        p.wait_for_timeout(3500)
+        assert int(p.get_attribute("#papel-de-parede", "data-objetos")) > antes, "o objeto desfeito não voltou"
 
     # ------------------------------------------------------------------ conta
     @c.item("F10", "Cadastro: senha fraca é recusada com mensagem")
@@ -460,6 +513,28 @@ def conferir(c, navegador, url, caixa):
         o = d.locator(".medidor .osciloscopio")
         assert o.count(), "sem osciloscópio"
         assert "φ" in d.inner_text(".medidor .osciloscopio-leitura"), d.inner_text(".medidor .osciloscopio-leitura")
+
+    @c.item("F45", "Medidores: verificação em cilindro 3D com as 10 conferências, que gira pelo botão")
+    def _():
+        d.goto(url + "/#medidores")
+        d.wait_for_timeout(2500)
+        v = d.locator(".medidor .verificacao").first
+        assert v.locator(".face-cilindro").count() == 10, "faltam conferências"
+        assert re.search(r"\d+ de 10 ok", v.locator(".cilindro-resumo").inner_text()), v.locator(".cilindro-resumo").inner_text()
+        antes = v.locator(".cilindro").evaluate("e => e.style.getPropertyValue('--giro')")
+        v.locator("button[aria-label='Próxima conferência']").click()
+        d.wait_for_timeout(200)
+        assert v.locator(".cilindro").evaluate("e => e.style.getPropertyValue('--giro')") != antes, "o cilindro não girou"
+
+    @c.item("F46", "Trocar de aba passa pelo hiperespaço")
+    def _():
+        d.goto(url + "/#painel")
+        d.wait_for_timeout(1500)
+        d.click(".abas a[href='#aparelhos']")
+        d.wait_for_timeout(120)
+        assert d.locator(".hiperespaco.ligado").count(), "o túnel não ligou"
+        d.goto(url + "/#medidores")                 # o F37 continua em Medidores
+        d.wait_for_timeout(2500)
 
     @c.item("F37", "Medidores: gráfico responde às setas do teclado")
     def _():

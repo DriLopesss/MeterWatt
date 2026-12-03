@@ -105,10 +105,11 @@
   const unidade = el("span", "tampa-unidade", "W");
   visor.append(numero, unidade);
   const marca = el("div", "tampa-marca", "MeterWatt");
+  const fonteVisor = el("div", "tampa-fonte", "casa simulada");
   const led = el("div", "tampa-led");
   // O visor, a marca e o LED são pintados na própria face (plana): peças soltas na frente dela o navegador
   // às vezes ordena errado. Para sair da tela no fim, quem anda é uma cópia do visor por cima da página.
-  tampaPlaca.querySelector(".face-frente").append(visor, marca, led);
+  tampaPlaca.querySelector(".face-frente").append(visor, marca, led, fonteVisor);
   tampa.append(tampaPlaca);
   camada(tampa, 46, 190, { rotulo: "tampa" });
 
@@ -228,8 +229,36 @@
     if (ligado && !quadroPedido) quadroPedido = requestAnimationFrame(desenhar);
   }
 
-  // O número do visor acompanha a casa simulada do topo da página.
+  // O número do visor: com uma conta de verdade aberta, a casa da pessoa ao vivo (o mesmo /api/medidores do
+  // painel, só para quem está dentro da conta). Sem conta, ou na demonstração, a casa simulada do topo da página:
+  // a página inicial é aberta, e o consumo de verdade contaria a rotina da casa para qualquer visitante.
+  let ultimaBusca = 0, buscando = false;
+  async function lerDaConta() {
+    if (buscando || Date.now() - ultimaBusca < 2000) return undefined;      // cedo demais: fica o que já tinha
+    buscando = true;
+    ultimaBusca = Date.now();
+    try {
+      const r = await fetch("/api/medidores", { credentials: "same-origin", headers: { Accept: "application/json" } });
+      if (!r.ok) return null;
+      const dados = await r.json();
+      const daCasa = (dados.medidores || []).filter((m) => m.papel !== "circuito" && m.online && m.potencia != null);
+      if (!daCasa.length) return null;
+      return { numero: String(Math.round(daCasa.reduce((t, m) => t + m.potencia, 0))), unidade: daCasa.every((m) => m.unidade === "VA") ? "VA" : "W" };
+    } catch { return null; } finally { buscando = false; }
+  }
+  let daConta = null;
   function lerDemo() {
+    if (document.body.dataset.conta === "sim") {
+      lerDaConta().then((r) => { if (r !== undefined) daConta = r; });
+    } else daConta = null;
+    if (daConta) {
+      numero.textContent = daConta.numero; unidade.textContent = daConta.unidade;
+      fonteVisor.textContent = "sua casa, ao vivo";
+      fonteVisor.classList.add("ao-vivo");
+      return;
+    }
+    fonteVisor.textContent = "casa simulada";
+    fonteVisor.classList.remove("ao-vivo");
     const fonte = document.getElementById("visor-demo");
     const texto = fonte && fonte.getAttribute("aria-label");
     const m = texto && texto.match(/([\d.]+)\s*(\w+)/);

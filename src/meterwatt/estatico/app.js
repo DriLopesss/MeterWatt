@@ -195,6 +195,8 @@ async function mostrar() {
     return;
   }
 
+  // Para os enfeites (vitrine.js): só com uma conta de verdade aberta a vitrine mostra a casa real.
+  document.body.dataset.conta = estado.eu && !window.MW_DEMONSTRACAO ? "sim" : "nao";
   let area;
   if (DOCUMENTOS.has(alvo)) area = estado.eu ? "app" : "publica";
   else if (ROTAS_PUBLICAS.has(alvo)) area = "publica";
@@ -873,6 +875,96 @@ function explicarErroSensor(codigo) {
   return ERROS_DO_SENSOR[codigo] || (codigo ? `Código do medidor: ${codigo}.` : "");
 }
 
+/* Verificação do medidor: dez conferências num cilindro 3D que gira sozinho (arraste ou use as setas).
+ * Cada face diz o que está bem e o que conferir. Para leitores de tela é uma lista comum, na mesma ordem. */
+function verificacoesDo(m) {
+  const n = (v, c = 0) => fmt.num(v, c);
+  const v = m.tensao_v, fp = m.fp, hz = m.frequencia_hz, rssi = m.rssi;
+  const nominal = v == null ? null : Math.abs(v - 127) < Math.abs(v - 220) ? 127 : 220;
+  const faixa = nominal === 127 ? [117, 133, 110, 135] : [202, 231, 191, 233];
+  const versao = (fw) => (fw || "").split(".").map(Number);
+  const fwNovo = (() => { const [a, b] = versao(m.fw); return a > 3 || (a === 3 && b >= 6); })();
+  const fases = m.fases || [];
+  const esperadas = m.fases_esperadas || 1;
+  return [
+    ["Conexão", m.online ? ["ok", "Medindo agora"] : ["falha", m.segundos_desde_mensagem != null ? `Sem sinal há ${fmt.relativo(new Date(Date.now() - m.segundos_desde_mensagem * 1000)).replace(/^há /, "")}` : "Nunca mandou leitura"]],
+    ["Sensor", m.sensor_ok === true ? ["ok", "PZEM respondendo"] : m.sensor_ok === false ? ["falha", m.erro_sensor || "sem leitura"] : ["sem", "Sem leitura ainda"]],
+    ["Tensão", v == null ? ["sem", "—"] : v >= faixa[0] && v <= faixa[1] ? ["ok", `${n(v, 1)} V, faixa adequada`]
+      : v >= faixa[2] && v <= faixa[3] ? ["atencao", `${n(v, 1)} V, faixa precária`] : ["falha", `${n(v, 1)} V, fora da faixa`]],
+    ["Corrente", m.corrente_a == null ? ["sem", "—"] : ["ok", `${n(m.corrente_a, 2)} A`]],
+    ["Fator de potência", fp == null ? ["sem", "—"] : fp >= 0.92 ? ["ok", `${n(fp, 2)}, bom`] : ["atencao", `${n(fp, 2)}, baixo`]],
+    ["Frequência", hz == null ? ["sem", "—"] : Math.abs(hz - 60) <= 0.5 ? ["ok", `${n(hz, 1)} Hz`] : ["atencao", `${n(hz, 1)} Hz, fora do normal`]],
+    ["Wi-Fi", rssi == null ? ["sem", "—"] : rssi >= -67 ? ["ok", `${rssi} dBm, forte`] : rssi >= -80 ? ["atencao", `${rssi} dBm, fraco`] : ["falha", `${rssi} dBm, muito fraco`]],
+    ["Fases", fases.some((f) => !f.ok) ? ["falha", `fase ${fases.filter((f) => !f.ok).map((f) => f.fase).join(" e ")} sem leitura`]
+      : Math.max(1, fases.length) < esperadas ? ["atencao", `mede ${Math.max(1, fases.length)} de ${esperadas}`] : ["ok", `${Math.max(1, fases.length)} medida${fases.length > 1 ? "s" : ""}`]],
+    ["Firmware", !m.fw || m.fw === "simulador" ? ["sem", m.fw || "—"] : fwNovo ? ["ok", `versão ${m.fw}`] : ["atencao", `${m.fw}: atualize para 3.6`]],
+    ["Segurança", m.credencial_propria ? ["ok", "senha só deste medidor"] : ["atencao", "senha da bancada (rede de casa)"]],
+  ].map(([nome, [estadoV, texto]]) => ({ nome, estado: estadoV, texto }));
+}
+const ROTULO_VERIFICACAO = { ok: "ok", atencao: "atenção", falha: "falha", sem: "sem dado" };
+const giroDoCilindro = new WeakMap();
+function desenharVerificacao(caixa, m) {
+  if (!caixa) return;
+  const itens = verificacoesDo(m);
+  let g = giroDoCilindro.get(caixa);
+  if (!g) {
+    const lista = el("ul", { class: "cilindro" });
+    const palco = el("div", { class: "cilindro-palco" }, lista);
+    const resumo = el("p", { class: "cilindro-resumo" });
+    const girar = (passo) => { g.indice += passo; g.parado = Date.now() + 12000; posicionar(); };
+    caixa.replaceChildren(
+      el("h3", { class: "verificacao-titulo" }, "Verificação"),
+      palco,
+      el("div", { class: "cilindro-controles" },
+        el("button", { type: "button", class: "discreto", "aria-label": "Conferência anterior", onclick: () => girar(-1) }, "‹"),
+        resumo,
+        el("button", { type: "button", class: "discreto", "aria-label": "Próxima conferência", onclick: () => girar(1) }, "›")));
+    g = { lista, resumo, indice: 0, parado: 0, arrasto: null };
+    giroDoCilindro.set(caixa, g);
+    const n = itens.length, passoGraus = 360 / n;
+    const posicionar = () => {
+      lista.style.setProperty("--giro", `${(-g.indice * passoGraus).toFixed(2)}deg`);
+      const frente = ((g.indice % n) + n) % n;
+      [...lista.children].forEach((li, i) => li.classList.toggle("na-frente", i === frente));
+    };
+    g.posicionar = posicionar;
+    // Arrastar para os lados gira; um toque sem arrastar não faz nada (a página continua rolando na vertical).
+    palco.addEventListener("pointerdown", (ev) => { g.arrasto = { x: ev.clientX, indice: g.indice }; });
+    palco.addEventListener("pointermove", (ev) => {
+      if (!g.arrasto) return;
+      const passos = Math.round((g.arrasto.x - ev.clientX) / 60);
+      if (g.indice !== g.arrasto.indice + passos) { g.indice = g.arrasto.indice + passos; g.parado = Date.now() + 12000; posicionar(); }
+    });
+    ["pointerup", "pointercancel", "pointerleave"].forEach((t) => palco.addEventListener(t, () => { g.arrasto = null; }));
+    caixa.addEventListener("pointerenter", () => { g.parado = Date.now() + 4000; });
+    caixa.addEventListener("focusin", () => { g.parado = Date.now() + 12000; });
+    if (!semMovimento) g.timer = setInterval(() => {
+      if (!caixa.isConnected) { clearInterval(g.timer); return; }
+      if (document.hidden || Date.now() < g.parado || caixa.matches(":hover")) return;
+      g.indice++; posicionar();
+    }, 2600);
+    lista.style.setProperty("--raio", `${Math.round(78 / Math.tan(Math.PI / n))}px`);
+    itens.forEach((_, i) => {
+      const li = el("li", { class: "face-cilindro" }, el("span", { class: "face-nome" }), el("strong", { class: "face-texto" }), el("span", { class: "face-estado" }));
+      li.style.setProperty("--angulo", `${(i * passoGraus).toFixed(2)}deg`);
+      lista.append(li);
+    });
+    posicionar();
+  }
+  itens.forEach((it, i) => {
+    const li = g.lista.children[i];
+    if (!li) return;
+    li.dataset.estado = it.estado;
+    li.children[0].textContent = it.nome;
+    li.children[1].textContent = it.texto;
+    li.children[2].textContent = ROTULO_VERIFICACAO[it.estado];
+  });
+  const ok = itens.filter((it) => it.estado === "ok").length;
+  const ruins = itens.filter((it) => it.estado === "falha").length;
+  g.resumo.textContent = `${ok} de ${itens.length} ok${ruins ? `, ${ruins} com falha` : ""}`;
+  caixa.dataset.estado = ruins ? "falha" : itens.some((it) => it.estado === "atencao") ? "atencao" : "ok";
+}
+
 function preencherMedidas(cartao, m) {
   cartao.dataset.online = m.online;
   cartao.dataset.sensor = m.sensor_ok === false ? "falha" : "ok";
@@ -894,6 +986,7 @@ function preencherMedidas(cartao, m) {
     sinal: m.rssi != null ? `${m.rssi} dBm` : "—",
   };
   Object.entries(valores).forEach(([k, v]) => { const dd = $(`[data-medida="${k}"]`, cartao); if (dd) dd.textContent = v; });
+  desenharVerificacao($(".verificacao", cartao), m);
   desenharFases(cartao, m);
   const rec = $(".recuperacao", cartao);
   const r = m.recuperacao;
@@ -972,6 +1065,7 @@ function cartaoMedidor(m) {
       m.energia_estimada ? el("span", { class: "etiqueta estimado", title: "Medidor só de corrente: potência aparente e consumo estimado" }, "estimado") : null,
       el("span", { class: "medidor-id", title: "Identificador do medidor e versão do firmware" }, m.fw && m.fw !== "simulador" ? `${m.id} · firmware ${m.fw}` : m.id)),
     el("p", { class: "dica medidor-estado" }),
+    el("section", { class: "verificacao", "aria-label": `Verificação de ${m.apelido}` }),
     el("dl", { class: "medidas" },
       medida("potencia", "Potência", true), medida("tensao", "Tensão"), medida("corrente", "Corrente"), medida("fp", "Fator de potência"),
       medida("frequencia", "Frequência"), medida("hoje", "Hoje"), medida("custo", "Custo hoje"), medida("sinal", "Sinal do Wi-Fi")),

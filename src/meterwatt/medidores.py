@@ -589,6 +589,7 @@ class Medidores:
                 potencia = atual["potencia_w"] if m["tipo"] == "pzem" else atual["potencia_va"]
             saida.append({
                 "id": m["id"], "apelido": m["apelido"], "tipo": m["tipo"], "fw": m["fw"],
+                "credencial_propria": bool(m["credencial_propria"]),
                 "papel": m["papel"], "dentro_de": m["dentro_de"],
                 "pareado_em": self.p.iso(m["pareado_em"]), "online": online,
                 "segundos_desde_mensagem": _r(idade, 1), "sensor_ok": sensor_ok,
