@@ -78,7 +78,7 @@ jobs:
       - name: Criar config.h a partir do exemplo
         run: |
           cp firmware/mwatt_pzem/config.example.h firmware/mwatt_pzem/config.h
-          cp firmware/mwatt/config.example.h firmware/mwatt/config.h
+          cp firmware/legado/mwatt/config.example.h firmware/legado/mwatt/config.h
       - uses: arduino/compile-sketches@v1
         with:
           cli-compile-flags: |
@@ -93,5 +93,5 @@ jobs:
             - name: WiFiManager
           sketch-paths: |
             - firmware/mwatt_pzem
-            - firmware/mwatt
+            - firmware/legado/mwatt
           enable-deltas-report: false
