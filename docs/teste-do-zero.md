@@ -3,8 +3,7 @@
 Guia para quem recebeu o ESP32 e o PZEM e vai testar num computador com Windows sem nada instalado.
 Leva umas 3 horas. **A parte da rede elétrica só com eletricista.**
 
-> **Atenção ao ramo:** o código novo ainda não está no `main`. Use o ramo **`bloco25-eletrico`** (é o
-> que o comando `git checkout` abaixo faz). No GitHub, escolha esse ramo no seletor de branch para ler os arquivos.
+> O código do PZEM está no ramo principal (`main`). Baixar o ZIP pela página do repositório já traz a versão certa.
 
 ## Regras de segurança
 
@@ -38,7 +37,6 @@ BSS138 (4 canais) e fios jumper; multímetro e alicate amperímetro True RMS; um
 cd "$HOME\Documents"
 git clone https://github.com/DriLopesss/MeterWatt.git
 cd MeterWatt
-git checkout bloco25-eletrico
 pip install -r src\requirements.txt
 python tools\bancada.py
 ```
