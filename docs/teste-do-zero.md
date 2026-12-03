@@ -3,7 +3,7 @@
 Guia para quem recebeu o ESP32 e o PZEM e vai testar num computador com Windows sem nada instalado.
 Leva umas 3 horas. **A parte da rede elétrica só com eletricista.**
 
-> **Atenção ao ramo:** o código novo ainda não está no `main`. Use o ramo **`bloco24-bancada`** (é o
+> **Atenção ao ramo:** o código novo ainda não está no `main`. Use o ramo **`bloco25-eletrico`** (é o
 > que o comando `git checkout` abaixo faz). No GitHub, escolha esse ramo no seletor de branch para ler os arquivos.
 
 ## Regras de segurança
@@ -38,12 +38,12 @@ BSS138 (4 canais) e fios jumper; multímetro e alicate amperímetro True RMS; um
 cd "$HOME\Documents"
 git clone https://github.com/DriLopesss/MeterWatt.git
 cd MeterWatt
-git checkout bloco24-bancada
+git checkout bloco25-eletrico
 pip install -r src\requirements.txt
 python tools\bancada.py
 ```
 
-O `bancada.py` sorteia as senhas, descobre o IP do computador, gera `firmware\mwatt_pzem\config.h`
+O `bancada.py` sorteia as senhas, descobre o IP do computador, gera `firmware\mwatt_pzem\config.h` (não renomeie nem apague o `config.example.h`: é dele que o `config.h` sai)
 e liga o Mosquitto e o site. Na primeira vez ele mostra dois comandos para liberar o firewall: rode
 num PowerShell **como administrador**. Deixe a janela aberta: ela mostra quando o medidor conecta.
 
@@ -98,7 +98,10 @@ O eletricista liga os bornes de tensão (com disjuntor ou fusível próprio) e p
 | O que aparece | O que fazer |
 |---|---|
 | Nenhuma porta COM | Troque o cabo; instale o driver CP210x ou CH340 |
-| `[broker] RECUSOU` | Senha MQTT errada: segure BOOT 5 s e configure de novo, com a senha em branco |
+| `[broker] RECUSOU` | A senha MQTT do medidor não é a desta máquina (gravado em outro computador?): grave o ESP32 de novo com o `config.h` daqui |
+| "A porta 1883 já está em uso" | Mosquitto antigo aberto: `Get-Process mosquitto -ErrorAction SilentlyContinue \| Stop-Process -Force` (ou `net stop mosquitto` como administrador) |
+| "O config.h aponta para outro IP" | O IP do computador mudou: `python tools\bancada.py --refazer-config` e grave o ESP32 de novo |
+| `git checkout` mostra `D ...config.example.h` | O exemplo foi renomeado: `git restore firmware/mwatt_pzem/config.example.h` e `python tools\bancada.py --refazer-config` |
 | `MQTT: falhou (estado -2)` | Firewall, IP errado ou Wi-Fi do PC como rede pública |
 | `sem_resposta` com a rede ligada | Confira 5V, GND, TX → GPIO16, RX → GPIO17 pelo conversor |
 | `crc_invalido` | Fios mais curtos, GND comum |

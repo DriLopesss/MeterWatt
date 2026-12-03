@@ -935,8 +935,11 @@ body.vendo-outra-casa .so-da-casa{display:none}
 :is(.bloco,.medidor,.eco-grupo,.aparelho,.rel-numero){transition:transform .5s cubic-bezier(.2,.8,.2,1),border-color .3s,box-shadow .3s}
 
 /* ---------- troca de tela ---------- */
-@keyframes fx-entra-direita{from{opacity:0;transform:perspective(1400px) translateX(70px) rotateY(-9deg) translateZ(-80px)}to{opacity:1;transform:none}}
-@keyframes fx-entra-esquerda{from{opacity:0;transform:perspective(1400px) translateX(-70px) rotateY(9deg) translateZ(-80px)}to{opacity:1;transform:none}}
+/* Saindo do hiperespaço: a tela vem do fundo, desfocada, e chega no lugar (com uma leve virada para o lado da aba). */
+@keyframes fx-entra-direita{from{opacity:0;filter:blur(8px);transform:perspective(1200px) translateZ(-420px) translateX(40px) rotateY(-6deg)}
+  60%{filter:blur(0)}to{opacity:1;filter:none;transform:none}}
+@keyframes fx-entra-esquerda{from{opacity:0;filter:blur(8px);transform:perspective(1200px) translateZ(-420px) translateX(-40px) rotateY(6deg)}
+  60%{filter:blur(0)}to{opacity:1;filter:none;transform:none}}
 .fx-entra-direita{animation:fx-entra-direita .6s cubic-bezier(.2,.8,.2,1) both;transform-origin:50% 30%}
 .fx-entra-esquerda{animation:fx-entra-esquerda .6s cubic-bezier(.2,.8,.2,1) both;transform-origin:50% 30%}
 /* a aba atual ganha um fio de luz embaixo, que acende ao trocar */
@@ -1103,3 +1106,84 @@ body.vendo-outra-casa .so-da-casa{display:none}
   .fundo-circuito,.cortina-disjuntores,.fuga-faiscas,.faisca-mascote,.disco-relogio,.osciloscopio{display:none!important}
   .revelar,.fx-rolagem-css *{opacity:1!important;translate:none!important;rotate:none!important;scale:none!important;animation:none!important}
 }
+
+
+/* =====================================================================================================
+   Efeitos elétricos (eletrico.js): abertura, raio-x, papel de parede vivo, hiperespaço. E o cilindro de
+   verificação dos medidores (app.js).
+   ===================================================================================================== */
+
+/* ---------- abertura: um raio se desenha e a tela nasce de um círculo ---------- */
+.abertura{position:fixed;inset:0;z-index:130;display:grid;place-content:center;justify-items:center;gap:14px;pointer-events:none;
+  background:radial-gradient(circle at 50% 45%,#16122b,#05040b 70%);transition:opacity .5s .55s}
+.abertura-raio{width:96px;height:96px;filter:drop-shadow(0 0 14px #ffb020) drop-shadow(0 0 30px rgba(255,79,216,.6))}
+.abertura-raio path{fill:none;stroke:#ffd23a;stroke-width:1.2;stroke-linejoin:round;stroke-dasharray:100;stroke-dashoffset:100;animation:fx-traca .6s cubic-bezier(.6,0,.3,1) forwards}
+@keyframes fx-traca{to{stroke-dashoffset:0;fill:rgba(255,210,58,.25)}}
+.abertura-nome{font:800 1.4rem var(--f-titulo);letter-spacing:-.02em;color:var(--tinta);opacity:0;animation:fx-surge .4s .3s ease-out forwards}
+@keyframes fx-surge{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.abertura-anel{position:fixed;left:50%;top:45%;width:0;height:0;border-radius:50%;border:2px solid #9ef2ff;opacity:0;transform:translate(-50%,-50%);
+  box-shadow:0 0 24px #36e3ff,inset 0 0 18px #36e3ff}
+.abertura-revela .abertura{opacity:0;background:transparent;transition:background .2s,opacity .5s .55s}
+.abertura-revela .abertura-raio,.abertura-revela .abertura-nome{opacity:0;transform:scale(1.4);transition:opacity .3s,transform .4s}
+.abertura-revela .abertura-anel{animation:fx-anel-abre 1s cubic-bezier(.6,.05,.3,1) forwards}
+/* O anel acompanha a borda do círculo que revela a tela (mesmo tempo e mesma curva do clip-path). */
+@keyframes fx-anel-abre{0%{opacity:1;width:0;height:0}80%{opacity:1}100%{opacity:0;width:300vmax;height:300vmax}}
+.abrindo :is(#area-inicio,#area-app,#area-publica,#area-erro){clip-path:circle(0% at 50% 45%)}
+.abertura-revela :is(#area-inicio,#area-app,#area-publica,#area-erro){animation:fx-revela 1s cubic-bezier(.6,.05,.3,1) forwards}
+@keyframes fx-revela{from{clip-path:circle(0% at 50% 45%)}to{clip-path:circle(150% at 50% 45%)}}
+
+/* ---------- raio-x elétrico: a fiação da casa por baixo do ponteiro ---------- */
+.com-raio-x{position:relative;isolation:isolate}
+.raio-x{--rx-x:-999px;--rx-y:-999px;--rx-r:0px;position:absolute;inset:0;z-index:3;pointer-events:none;border-radius:24px;overflow:hidden}
+.raio-x-desenho{position:absolute;inset:0;width:100%;height:100%;background:#04030b;
+  -webkit-mask-image:radial-gradient(circle var(--rx-r) at var(--rx-x) var(--rx-y),#000 calc(100% - 2px),transparent 100%);
+  mask-image:radial-gradient(circle var(--rx-r) at var(--rx-x) var(--rx-y),#000 calc(100% - 2px),transparent 100%)}
+.raio-x-arco{position:absolute;inset:0;width:100%;height:100%}
+.rx-quadro{fill:rgba(255,176,32,.08);stroke:#ffb020;stroke-width:1.5}
+.rx-titulo{fill:#ffb020;font:700 12px var(--f-numero);letter-spacing:.2em}
+.rx-valor{fill:#36e3ff;font:600 13px var(--f-numero)}
+.rx-barramento{stroke:#36e3ff;stroke-width:3;filter:drop-shadow(0 0 6px #36e3ff);stroke-dasharray:3 9;animation:fx-corre 1s linear infinite}
+.rx-ramal{stroke:rgba(54,227,255,.7);stroke-width:1.5;stroke-dasharray:2 6;animation:fx-corre 1.4s linear infinite}
+@keyframes fx-corre{to{stroke-dashoffset:-24}}
+.rx-no{fill:#ffb020;filter:drop-shadow(0 0 5px #ffb020)}
+.rx-carga{fill:rgba(255,79,216,.08);stroke:rgba(255,79,216,.7)}
+.rx-nome{fill:#f4f1ff;font:600 12px var(--f-texto)}
+.rx-rodape{fill:#8a85b0;font:500 12px var(--f-numero)}
+
+/* ---------- papel de parede vivo e hiperespaço ---------- */
+.papel-de-parede{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}
+.parede-mao,.parede-mao body{cursor:grab}
+.hiperespaco{position:fixed;inset:0;width:100%;height:100%;z-index:110;pointer-events:none;opacity:0;transition:opacity .15s;mix-blend-mode:screen}
+.hiperespaco.ligado{opacity:1}
+
+/* ---------- vitrine: de onde vem o número ---------- */
+.tampa-fonte{position:absolute;left:50%;top:calc(38% + 40px);transform:translateX(-50%);font:600 10px var(--f-numero);letter-spacing:.14em;color:var(--apagado);white-space:nowrap}
+.tampa-fonte.ao-vivo{color:var(--verde)}
+.tampa-fonte.ao-vivo::before{content:"";display:inline-block;width:6px;height:6px;margin-right:6px;border-radius:50%;background:var(--verde);box-shadow:0 0 8px var(--verde);vertical-align:1px}
+
+/* ---------- verificação do medidor: cilindro 3D ---------- */
+.verificacao{display:grid;gap:8px;padding:12px 12px 8px;border-radius:12px;background:rgba(7,6,15,.6);border:1px solid rgba(54,227,255,.16)}
+.verificacao[data-estado=falha]{border-color:rgba(255,107,132,.45)}
+.verificacao[data-estado=atencao]{border-color:rgba(255,176,32,.35)}
+.verificacao-titulo{font:700 .72rem var(--f-numero);letter-spacing:.14em;color:var(--apagado)}
+.cilindro-palco{height:136px;perspective:900px;display:grid;place-items:center;overflow:hidden;touch-action:pan-y;cursor:grab;
+  -webkit-mask-image:linear-gradient(90deg,transparent,#000 22%,#000 78%,transparent);mask-image:linear-gradient(90deg,transparent,#000 22%,#000 78%,transparent)}
+.cilindro{--giro:0deg;--raio:240px;position:relative;width:156px;height:112px;margin:0;padding:0;list-style:none;transform-style:preserve-3d;
+  transform:translateZ(calc(-1 * var(--raio))) rotateY(var(--giro));transition:transform .8s cubic-bezier(.3,1.25,.4,1)}
+.face-cilindro{--cor:var(--apagado);position:absolute;inset:0;display:grid;align-content:center;gap:4px;padding:10px 12px;border-radius:12px;
+  background:linear-gradient(160deg,rgba(32,28,58,.96),rgba(14,12,26,.96));border:1px solid color-mix(in srgb,var(--cor) 55%,transparent);
+  box-shadow:inset 0 0 18px color-mix(in srgb,var(--cor) 14%,transparent);backface-visibility:hidden;
+  transform:rotateY(var(--angulo)) translateZ(var(--raio));transition:box-shadow .3s,opacity .3s;opacity:.55}
+.face-cilindro.na-frente{opacity:1;box-shadow:0 0 22px color-mix(in srgb,var(--cor) 40%,transparent),inset 0 0 18px color-mix(in srgb,var(--cor) 18%,transparent)}
+.face-cilindro[data-estado=ok]{--cor:var(--verde)}
+.face-cilindro[data-estado=atencao]{--cor:var(--ambar)}
+.face-cilindro[data-estado=falha]{--cor:var(--vermelho)}
+.face-nome{font:600 .74rem var(--f-texto);color:var(--suave)}
+.face-texto{font:600 .9rem/1.25 var(--f-numero);color:var(--tinta)}
+.face-estado{font:700 .66rem var(--f-numero);letter-spacing:.12em;color:var(--cor)}
+.face-estado::before{content:"";display:inline-block;width:7px;height:7px;margin-right:6px;border-radius:50%;background:var(--cor);box-shadow:0 0 8px var(--cor);vertical-align:0}
+.cilindro-controles{display:flex;align-items:center;justify-content:center;gap:10px}
+.cilindro-controles button{padding:.2em .8em;font-size:1.2rem}
+.cilindro-resumo{font:500 .82rem var(--f-numero);color:var(--suave);min-width:14ch;text-align:center}
+.fx-parado .cilindro{transition:none}
+@media print{.abertura,.raio-x,.papel-de-parede,.hiperespaco{display:none!important}}

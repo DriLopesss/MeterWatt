@@ -41,8 +41,11 @@
     const mover = () => {
       pedido = 0;
       const y = scrollY;
-      longe.style.setProperty("transform", `translate3d(0,${(-y * 0.08).toFixed(1)}px,0)`);
-      perto.style.setProperty("transform", `translate3d(0,${(-y * 0.22).toFixed(1)}px,0)`);
+      // Voo pela página: além de subir, as camadas crescem com a rolagem, como se a câmera andasse para a frente.
+      const voo = Math.min(1, y / 4000);
+      longe.style.setProperty("transform", `translate3d(0,${(-y * 0.08).toFixed(1)}px,0) scale(${(1 + voo * 0.35).toFixed(3)})`);
+      perto.style.setProperty("transform", `translate3d(0,${(-y * 0.22).toFixed(1)}px,0) scale(${(1 + voo * 0.9).toFixed(3)})`);
+      perto.style.setProperty("opacity", (0.5 * (1 - voo * 0.6)).toFixed(3));
     };
     addEventListener("scroll", () => { if (!pedido) pedido = requestAnimationFrame(mover); }, { passive: true });
   }
@@ -137,6 +140,7 @@
     void sec.offsetWidth;                                   // reinicia a animação
     sec.classList.add(de >= 0 && para >= 0 && para < de ? "fx-entra-esquerda" : "fx-entra-direita");
     setTimeout(() => sec.classList.remove("fx-entra-direita", "fx-entra-esquerda"), 900);
+    if (rotaAnterior) document.dispatchEvent(new CustomEvent("mw:troca-tela", { detail: { de: rotaAnterior, para: rota } }));   // túnel (eletrico.js)
     decodificar($("h1", sec));
     rotaAnterior = rota;
   }

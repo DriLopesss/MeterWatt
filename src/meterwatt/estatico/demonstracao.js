@@ -154,7 +154,7 @@
         fases, fases_esperadas: (m.papel || "casa") === "casa" ? { monofasica: 1, bifasica: 2, trifasica: 3 }[E.ligacao] || null : null,
         papel: m.papel || "casa", dentro_de: m.dentro || null,
         segundos_desde_mensagem: vivo ? 0.6 : (m.parado ? null : 120), sensor_ok: vivo ? true : null, erro_sensor: null, simulado: true,
-        unidade: "W", energia_estimada: false,
+        unidade: "W", energia_estimada: false, credencial_propria: !m.cozinha,
         tensao_v: !vivo ? null : fases ? Math.round((fases[0].tensao_v + fases[1].tensao_v) / 2 * 10) / 10 : Math.round(v * 10) / 10,
         corrente_a: !vivo ? null : fases ? Math.round((fases[0].corrente_a + fases[1].corrente_a) * 1000) / 1000 : Math.round(w / v / 0.94 * 1000) / 1000, potencia: w, fp: vivo ? 0.94 : null, frequencia_hz: vivo ? 60 : null,
         rssi: -58, kwh_hoje: Math.round(kwh * 10000) / 10000, custo_hoje: E.tarifa == null ? null : Math.round(kwh * E.tarifa * 100) / 100,
