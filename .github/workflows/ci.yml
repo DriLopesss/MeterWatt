@@ -19,7 +19,7 @@ jobs:
     name: Testes do backend
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
@@ -36,7 +36,7 @@ jobs:
     name: Testes do aplicativo (JavaScript)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v5
         with:
           node-version: "22"
@@ -55,7 +55,7 @@ jobs:
     name: Testes do firmware no computador
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - run: g++ -std=c++11 -Wall -Wextra -Werror -o teste_pzem tests/firmware/teste_pzem_modbus.cpp
       - run: ./teste_pzem
       - run: g++ -std=c++11 -Wall -Wextra -Werror -o teste_fases tests/firmware/teste_fases.cpp
@@ -73,7 +73,7 @@ jobs:
     name: Compilar firmware (ESP32)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       # O config.h de verdade nunca vai para o GitHub. Para compilar, usa-se o de exemplo.
       - name: Criar config.h a partir do exemplo
         run: |

@@ -30,7 +30,7 @@ jobs:
     env:
       PUBLICAR: ${{ github.event_name == 'workflow_dispatch' }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v5
         with:
           node-version: "22"
