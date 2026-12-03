@@ -26,3 +26,5 @@ android/saida/
 *.keystore
 *.jks
 infra/teste/certs/
+# Bancada (tools/bancada.py): senhas do MQTT e da rede de configuração desta máquina
+bancada/

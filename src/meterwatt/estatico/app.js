@@ -857,13 +857,28 @@ async function desenharMedidores(soNumeros = false) {
   lista.replaceChildren(...r.medidores.map(cartaoMedidor));
 }
 
+// O que o firmware manda em "erro_sensor" (pzem_modbus.h), dito para quem está na bancada.
+const ERROS_DO_SENSOR = {
+  sem_resposta: "O PZEM não respondeu. Ele só responde com os bornes de tensão ligados na rede; com a rede ligada, confira 5V, GND, TX → GPIO16 e RX → GPIO17 pelo conversor de nível.",
+  resposta_incompleta: "A resposta do PZEM chegou cortada: mau contato ou fio solto na serial. Use fios curtos e GND comum.",
+  crc_invalido: "A resposta do PZEM chegou com defeito (ruído ou nível de tensão). Confira o conversor de nível, o GND comum e fios curtos.",
+  endereco_errado: "Respondeu um PZEM com outro endereço. Com um módulo só, deixe PZEM_ENDERECOS {0xF8} no config.h.",
+  funcao_errada: "O módulo respondeu outra coisa. Confira se é um PZEM-004T v3.0 (o v1 usa outro protocolo).",
+  excecao_modbus: "O PZEM recusou o pedido. Confira se é um PZEM-004T v3.0 (o v1 usa outro protocolo).",
+  fora_da_faixa: "O PZEM mandou números que ele não consegue medir: desconfie da leitura e confira a ligação da rede.",
+  enderecos_invalidos: "O config.h tem endereços de PZEM repetidos ou fora de 1 a 247 (PZEM_ENDERECOS).",
+};
+function explicarErroSensor(codigo) {
+  return ERROS_DO_SENSOR[codigo] || (codigo ? `Código do medidor: ${codigo}.` : "");
+}
+
 function preencherMedidas(cartao, m) {
   cartao.dataset.online = m.online;
   cartao.dataset.sensor = m.sensor_ok === false ? "falha" : "ok";
   const estadoTexto = !m.online ? (m.segundos_desde_mensagem != null
       ? `Sem sinal. Última mensagem ${fmt.relativo(new Date(Date.now() - m.segundos_desde_mensagem * 1000))}.`
       : "Ainda não mandou nenhuma mensagem.")
-    : m.sensor_ok === false ? `Medidor conectado, mas o sensor não respondeu (${m.erro_sensor})`
+    : m.sensor_ok === false ? `Medidor conectado, mas o sensor não deu leitura. ${explicarErroSensor(m.erro_sensor)}`
     : (m.fases || []).some((f) => !f.ok) ? `Medindo agora, sem a fase ${m.fases.filter((f) => !f.ok).map((f) => f.fase).join(" e ")}: o total está incompleto`
     : "Medindo agora";
   $(".medidor-estado", cartao).textContent = estadoTexto;
@@ -954,7 +969,7 @@ function cartaoMedidor(m) {
       m.papel === "circuito" ? el("span", { class: "etiqueta circuito" }, entrada ? `circuito de ${entrada.apelido}` : "circuito") : null,
       m.simulado ? el("span", { class: "etiqueta simulado" }, "simulado") : null,
       m.energia_estimada ? el("span", { class: "etiqueta estimado", title: "Medidor só de corrente: potência aparente e consumo estimado" }, "estimado") : null,
-      el("span", { class: "medidor-id" }, m.id)),
+      el("span", { class: "medidor-id", title: "Identificador do medidor e versão do firmware" }, m.fw && m.fw !== "simulador" ? `${m.id} · firmware ${m.fw}` : m.id)),
     el("p", { class: "dica medidor-estado" }),
     el("dl", { class: "medidas" },
       medida("potencia", "Potência", true), medida("tensao", "Tensão"), medida("corrente", "Corrente"), medida("fp", "Fator de potência"),
