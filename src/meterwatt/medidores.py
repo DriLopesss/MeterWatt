@@ -13,7 +13,9 @@ import unicodedata
 from .erros import ErroDeNegocio, NaoEncontrado
 from .seguranca import normalizar_codigo_pareamento, novo_codigo_pareamento
 
-ID_VALIDO = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
+# Todo id de medidor começa com "mw-" (o firmware usa "mw-" + o MAC). O nome vira usuário no broker MQTT: sem o
+# prefixo, um "pareamento" com o id do administrador do broker trocava a senha dele (revisão de 08/12).
+ID_VALIDO = re.compile(r"^mw-[A-Za-z0-9_-]{1,37}$")
 SEGREDO_VALIDO = re.compile(r"^[A-Za-z0-9]{24,64}$")       # senha que o próprio medidor sorteia
 TEXTO_SIMPLES = re.compile(r"^[A-Za-z0-9._-]{1,40}$")
 TAMANHO_MAXIMO_MENSAGEM = 2048
@@ -139,6 +141,11 @@ class Medidores:
 
     # ------------------------------------------------------------ apoio
 
+    def _reservado(self, mid):
+        """Nomes que já são usuários do broker (o servidor e a conta de provisão) nunca viram medidor."""
+        cfg = self.p.cfg
+        return mid.lower() in {(n or "").lower() for n in (cfg.mqtt_usuario, cfg.mqtt_provisao_usuario) if n}
+
     def _do_usuario(self, conn, uid, mid):
         if not isinstance(mid, str) or not ID_VALIDO.match(mid):
             raise NaoEncontrado("Medidor não encontrado.")
@@ -172,7 +179,7 @@ class Medidores:
     def processar_mqtt(self, topico, carga):
         """Ponto de entrada de toda mensagem MQTT. Devolve o que fez (útil nos testes)."""
         partes = topico.split("/") if isinstance(topico, str) else []
-        if len(partes) != 3 or partes[0] != "meterwatt" or not ID_VALIDO.match(partes[1]):
+        if len(partes) != 3 or partes[0] != "meterwatt" or not ID_VALIDO.match(partes[1]) or self._reservado(partes[1]):
             return "ignorada"
         if not isinstance(carga, (bytes, bytearray)) or len(carga) > TAMANHO_MAXIMO_MENSAGEM:
             return "ignorada"

@@ -22,6 +22,7 @@ import hashlib
 import json
 import secrets
 import struct
+import unicodedata
 from urllib.parse import urlparse
 
 from cryptography.exceptions import InvalidSignature
@@ -30,7 +31,7 @@ from cryptography.hazmat.primitives.asymmetric import ec, ed25519, padding, rsa
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat, load_der_public_key
 
 from .erros import ErroDeNegocio, NaoEncontrado
-from .seguranca import resumir_navegador
+from .seguranca import chave_de_rede, resumir_navegador
 
 ES256, EDDSA, RS256 = -7, -8, -257
 VALIDADE_DESAFIO_S = 5 * 60
@@ -86,7 +87,12 @@ def cbor(dados):
             if pos + n > len(dados):
                 raise _recusa()
             bloco = dados[pos:pos + n]
-            return (bytes(bloco) if tipo == 2 else bloco.decode("utf-8")), pos + n
+            if tipo == 2:
+                return bytes(bloco), pos + n
+            try:
+                return bloco.decode("utf-8"), pos + n
+            except UnicodeDecodeError:
+                raise _recusa() from None
         if tipo == 4:
             if n > 64:
                 raise _recusa()
@@ -204,7 +210,7 @@ class Passkeys:
             raise _recusa() from None
         if not isinstance(dados, dict) or dados.get("type") != tipo or not isinstance(dados.get("challenge"), str):
             raise _recusa()
-        if dados.get("origin") not in origens or dados.get("crossOrigin") is True:
+        if not isinstance(dados.get("origin"), str) or dados["origin"] not in origens or dados.get("crossOrigin") is True:
             raise _recusa("A chave de acesso foi usada fora do endereço do MeterWatt.", 400, "passkey_origem")
         desafio = de_b64u(dados["challenge"], 64)
         with conn:
@@ -274,7 +280,9 @@ class Passkeys:
         id_texto = b64u(autenticador["credencial"])
         transportes = [t for t in (resposta.get("transports") or []) if isinstance(t, str) and t.isalnum()][:6] \
             if isinstance(resposta.get("transports"), list) else []
-        nome = " ".join(str(dados.get("nome") or "").split())[:40] or resumir_navegador(agente) or "Chave de acesso"
+        # Sem caracteres de controle nem de direção do texto: o nome vai no e-mail para a dona (revisão de 08/12).
+        nome = "".join(ch for ch in str(dados.get("nome") or "") if unicodedata.category(ch)[0] != "C")
+        nome = " ".join(nome.split())[:40] or resumir_navegador(agente) or "Chave de acesso"
         agora = self.p.agora()
         with conn:
             if conn.execute("SELECT 1 FROM passkeys WHERE credencial_id = ?", (id_texto,)).fetchone():
@@ -323,10 +331,10 @@ class Passkeys:
 
     def opcoes_de_entrada(self, origem_do_pedido, ip=None):
         agora = self.p.agora()
-        espera = self.p.limite_passkey_ip.esgotado(ip or "-", agora)
+        espera = self.p.limite_passkey_ip.esgotado(chave_de_rede(ip), agora)
         if espera:
             raise ErroDeNegocio("Muitas tentativas. Tente de novo em alguns minutos.", 429, "muitas_tentativas")
-        self.p.limite_passkey_ip.registrar(ip or "-", agora)
+        self.p.limite_passkey_ip.registrar(chave_de_rede(ip), agora)
         conn = self.p.db()
         with conn:
             desafio = self._novo_desafio(conn, "entrada")
@@ -354,7 +362,7 @@ class Passkeys:
                           "Entre com a senha.", 401, "passkey_desconhecida")
         u = conn.execute("SELECT * FROM usuarios WHERE id = ?", (chave["usuario_id"],)).fetchone()
         dono = resposta.get("userHandle")
-        if dono and (not u["webauthn_id"] or not secrets.compare_digest(str(dono), u["webauthn_id"])):
+        if dono and (not u["webauthn_id"] or not secrets.compare_digest(str(dono).encode("utf-8", "replace"), u["webauthn_id"].encode())):
             raise _recusa()
         autenticador = ler_dados_do_autenticador(bruto)
         self._conferir_flags(autenticador, rp_id)
@@ -377,7 +385,7 @@ class Passkeys:
         with conn:
             conn.execute("UPDATE passkeys SET contador = ?, ultimo_uso = ?, sincronizada = ? WHERE id = ?",
                          (novo, self.p.agora(), 1 if autenticador["flags"] & BS else 0, chave["id"]))
-        self.p.limite_passkey_ip.zerar(ip or "-")
+        # O limite por rede não zera ao entrar: com uma chave própria, dava para fazer 29 pedidos, entrar e repetir.
         return u
 
     def exportar(self, conn, uid):

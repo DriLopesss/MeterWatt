@@ -122,3 +122,50 @@ def test_nome_do_site_e_extras(ambiente, relogio):
     for host, status in (("painel.exemplo.com.br", 200), ("meupc.local:8000", 200), ("outro.exemplo", 200), ("exemplo.com.br", 421)):
         assert http.get("/api/publico/saude", headers={"Host": host}).status_code == status, host
     p.fechar_conexao_da_thread()
+
+
+def test_ipv6_conta_por_rede_64(app):
+    """Trocar de endereço dentro do mesmo /64 (o que cada casa recebe) não escapa do limite de entrada."""
+    http = app.test_client()
+    cab = {"Origin": "http://localhost:8000", "Sec-Fetch-Site": "same-origin"}
+    status = [http.post("/api/conta/entrar", json={"email": f"p{i}@exemplo.com.br", "senha": "x" * 12}, headers=cab,
+                        environ_base={"REMOTE_ADDR": f"2001:db8:1:2::{i + 1:x}"}).status_code for i in range(31)]
+    assert status[:30] == [401] * 30 and status[30] == 429
+    outra_rede = http.post("/api/conta/entrar", json={"email": "q@exemplo.com.br", "senha": "x" * 12}, headers=cab,
+                           environ_base={"REMOTE_ADDR": "2001:db8:1:3::1"})
+    assert outra_rede.status_code == 401
+
+
+def test_nome_da_chave_de_acesso_sem_caracteres_de_controle(cliente, plataforma):
+    from test_passkeys import Autenticador
+    conta_pronta(cliente, plataforma)
+    opcoes = cliente.post("/api/conta/passkeys/opcoes", {"senha": SENHA}).get_json()
+    r = cliente.post("/api/conta/passkeys", {"credencial": Autenticador().criar(opcoes), "nome": "Cel‮ular\x00\x1b[31m"})
+    nome = r.get_json()["passkeys"][0]["nome"]
+    assert nome == "Celular[31m" and "‮" not in plataforma.mensageiro.ultimo_para("ana@exemplo.com.br")["texto"]
+
+
+def test_redefinir_a_senha_lembra_o_que_continua_valendo(cliente, plataforma):
+    from conftest import link_do_email
+    from test_passkeys import criar_passkey
+    conta_pronta(cliente, plataforma)
+    criar_passkey(cliente)
+    assert cliente.post("/api/integracao", {"nome": "HA", "senha": SENHA}).status_code == 201
+    cliente.post("/api/conta/esqueci", {"email": "ana@exemplo.com.br"})
+    token = link_do_email(plataforma, "ana@exemplo.com.br", "redefinir")
+    assert cliente.post("/api/conta/redefinir", {"token": token, "senha": "Tomada-verde-2027"}).status_code == 200
+    texto = plataforma.mensageiro.ultimo_para("ana@exemplo.com.br")["texto"]
+    assert "1 chave(s) de acesso" in texto and "1 chave(s) do Home Assistant" in texto and "pessoa(s)" not in texto
+
+
+def test_mesmo_codigo_de_duas_etapas_nao_vale_duas_vezes_em_paralelo(cliente, novo_cliente, plataforma, relogio):
+    """Duas entradas com o mesmo código: a segunda só passa se o passo ainda não foi gasto (UPDATE condicional)."""
+    from conftest import ativar_2fa, entrar
+    conta_pronta(cliente, plataforma)
+    segredo, _ = ativar_2fa(cliente, relogio)
+    relogio.avancar(60)
+    a, b = novo_cliente(), novo_cliente()
+    entrar(a), entrar(b)
+    codigo = codigo_totp(segredo, relogio())
+    assert a.post("/api/conta/2fa", {"codigo": codigo}).status_code == 200
+    assert b.post("/api/conta/2fa", {"codigo": codigo}).status_code == 400

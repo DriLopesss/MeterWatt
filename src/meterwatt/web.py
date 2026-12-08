@@ -28,6 +28,7 @@ from .documentos import Documentos
 from .erros import ErroDeNegocio
 from .instalavel import ServiceWorker, assetlinks
 from .privacidade import FINALIDADES, VERSAO_PRIVACIDADE, VERSAO_TERMOS
+from .seguranca import chave_de_rede
 
 PASTA_ESTATICA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "estatico")
 METODOS_QUE_ALTERAM = {"POST", "PUT", "PATCH", "DELETE"}
@@ -125,17 +126,17 @@ def criar_app(plataforma):
 
     def limite_de_formularios():
         agora = plataforma.agora()
-        espera = plataforma.limite_formularios_ip.esgotado(ip() or "-", agora)
+        espera = plataforma.limite_formularios_ip.esgotado(chave_de_rede(ip()), agora)
         if espera:
             raise ErroDeNegocio("Muitos pedidos deste endereço. Tente de novo mais tarde.", 429, "muitas_tentativas")
-        plataforma.limite_formularios_ip.registrar(ip() or "-", agora)
+        plataforma.limite_formularios_ip.registrar(chave_de_rede(ip()), agora)
 
     def limite_de_links():
         agora = plataforma.agora()
-        if plataforma.limite_links_ip.esgotado(ip() or "-", agora):
+        if plataforma.limite_links_ip.esgotado(chave_de_rede(ip()), agora):
             raise ErroDeNegocio("Muitos links abertos a partir deste endereço. Tente de novo em alguns minutos.", 429,
                                 "muitas_tentativas")
-        plataforma.limite_links_ip.registrar(ip() or "-", agora)
+        plataforma.limite_links_ip.registrar(chave_de_rede(ip()), agora)
 
     def exige_sessao(etapa="completa", liberado_sem_2fa=False):
         """Protege a rota. `etapa` diz em que ponto da entrada a sessão precisa estar."""
@@ -150,7 +151,7 @@ def criar_app(plataforma):
                     raise ErroDeNegocio("Conclua a entrada na sua conta para continuar.", 401, "etapa_" + sessao["etapa"])
                 if request.method in METODOS_QUE_ALTERAM:
                     enviado = request.headers.get("X-CSRF-Token", "")
-                    if not enviado or not hmac.compare_digest(enviado, sessao["csrf"]):
+                    if not enviado or not hmac.compare_digest(enviado.encode("utf-8", "replace"), sessao["csrf"].encode()):
                         raise ErroDeNegocio("A página ficou desatualizada. Recarregue e tente de novo.", 403, "csrf")
                 if (cfg.exigir_2fa and etapa == "completa" and not liberado_sem_2fa and not sessao["totp_ativado_em"]
                         and sessao.get("metodo") != "passkey"):      # a chave de acesso já vale como duas etapas
@@ -323,7 +324,7 @@ def criar_app(plataforma):
         """Onde o navegador avisa que a CSP bloqueou algo (um script injetado, por exemplo). Só vai para o registro
         do servidor, resumido: diretiva, o que foi bloqueado (sem a parte depois do "?") e a página. Nada da conta."""
         minuto = int(plataforma.agora() // 60)
-        chave = (ip() or "-", minuto)
+        chave = (chave_de_rede(ip()), minuto)
         if len(relatorios_csp) > 5000:
             relatorios_csp.clear()
         relatorios_csp[chave] = relatorios_csp.get(chave, 0) + 1
@@ -419,7 +420,7 @@ def criar_app(plataforma):
     def sair():
         sessao = contas.sessao_atual(request.cookies.get(nome_cookie))
         if sessao:
-            if not hmac.compare_digest(request.headers.get("X-CSRF-Token", ""), sessao["csrf"]):
+            if not hmac.compare_digest(request.headers.get("X-CSRF-Token", "").encode("utf-8", "replace"), sessao["csrf"].encode()):
                 raise ErroDeNegocio("A página ficou desatualizada. Recarregue e tente de novo.", 403, "csrf")
             contas.sair(sessao, ip())
         resposta, _ = ok()

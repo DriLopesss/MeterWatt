@@ -16,7 +16,7 @@ from .erros import ErroDeNegocio, NaoEncontrado
 from .privacidade import FINALIDADES
 from .seguranca import (confere_senha, confere_totp, gastar_tempo_de_senha, hash_senha, hash_token,
                         normalizar_codigo_backup, novo_segredo_totp, novo_token, novos_codigos_backup,
-                        problema_na_senha, qr_svg_data_uri, resumir_ip, resumir_navegador,
+                        problema_na_senha, qr_svg_data_uri, resumir_ip, resumir_navegador, chave_de_rede,
                         token_com_formato_valido, uri_totp)
 
 _EMAIL = re.compile(
@@ -258,7 +258,7 @@ class Contas:
         conn = self.p.db()
         agora = self.p.agora()
         email = normalizar_email(email) or ""
-        chave_email, chave_ip = email or "-", ip or "-"
+        chave_email, chave_ip = email or "-", chave_de_rede(ip)
         espera = max(self.p.limite_login_email.esgotado(chave_email, agora), self.p.limite_login_ip.esgotado(chave_ip, agora))
         if espera:
             raise ErroDeNegocio(f"Muitas tentativas. Tente de novo em {max(1, round(espera / 60))} minuto(s) ou redefina a senha.",
@@ -364,10 +364,15 @@ class Contas:
                 raise ErroDeNegocio("Muitos códigos errados. Entre de novo com o e-mail e a senha.", 401, "sem_sessao")
             raise ErroDeNegocio("Código incorreto. Confira o código no aplicativo autenticador.", 400, "codigo_incorreto")
         with conn:
+            # Só vale se ninguém usou o mesmo código no meio tempo (dois pedidos ao mesmo tempo com o mesmo código).
             if passo is not None:
-                conn.execute("UPDATE usuarios SET totp_ultimo_passo = ? WHERE id = ?", (passo, uid))
+                gasto = conn.execute("UPDATE usuarios SET totp_ultimo_passo = ? WHERE id = ? AND COALESCE(totp_ultimo_passo, 0) < ?",
+                                     (passo, uid, passo)).rowcount
             else:
-                conn.execute("UPDATE codigos_backup SET usado_em = ? WHERE id = ?", (agora, backup["id"]))
+                gasto = conn.execute("UPDATE codigos_backup SET usado_em = ? WHERE id = ? AND usado_em IS NULL",
+                                     (agora, backup["id"])).rowcount
+            if not gasto:
+                raise ErroDeNegocio("Esse código acabou de ser usado. Espere o próximo no aplicativo.", 400, "codigo_incorreto")
             conn.execute("DELETE FROM sessoes WHERE id = ?", (sessao["sessao_id"],))
             token, csrf = self._criar_sessao(conn, uid, "completa", ip, agente, "senha+2fa")
             self.p.auditar(conn, uid, "login" if backup is None else "login_codigo_backup", None, ip)
@@ -461,9 +466,20 @@ class Contas:
             self.p.notificacoes.remover_todos(conn, u["id"])
             self.p.auditar(conn, u["id"], "senha_redefinida", None, ip)
         self.p.limite_login_email.zerar(u["email"])
+        # Chaves de acesso, a chave do Home Assistant e quem vê a casa continuam valendo depois da senha nova: quem
+        # redefine a senha por suspeita precisa saber que existem, para conferir (revisão de 08/12).
+        restam = []
+        for sql, nome in (("SELECT COUNT(*) FROM passkeys WHERE usuario_id = ?", "chave(s) de acesso (Segurança)"),
+                          ("SELECT COUNT(*) FROM chaves_integracao WHERE usuario_id = ?", "chave(s) do Home Assistant"),
+                          ("SELECT COUNT(*) FROM acessos_casa WHERE dono_id = ?", "pessoa(s) que veem a sua casa (Compartilhar)")):
+            n = conn.execute(sql, (u["id"],)).fetchone()[0]
+            if n:
+                restam.append(f"- {n} {nome}")
+        extra = ("\n\nContinuam valendo, porque não dependem da senha:\n" + "\n".join(restam) +
+                 "\nSe você trocou a senha por desconfiar de alguém, confira e apague o que não reconhece.") if restam else ""
         self._avisar(u, "A sua senha do MeterWatt foi trocada", (
-            "A senha da sua conta foi redefinida pelo link enviado a este e-mail, e todas as sessões foram encerradas.\n\n"
-            "Se não foi você, redefina a senha de novo agora e responda este e-mail."))
+            "A senha da sua conta foi redefinida pelo link enviado a este e-mail, e todas as sessões foram encerradas." + extra +
+            "\n\nSe não foi você, redefina a senha de novo agora e responda este e-mail."))
 
     def trocar_senha(self, sessao, atual, nova, ip=None):
         conn = self.p.db()

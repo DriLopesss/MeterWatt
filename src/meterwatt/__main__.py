@@ -129,11 +129,14 @@ def main(argv=None):
     if cfg.producao and not (cfg.controlador and cfg.email_privacidade):
         print("Faltam MW_CONTROLADOR e MW_EMAIL_PRIVACIDADE: eles aparecem na política de privacidade e na página "
               "de exclusão de conta, que a Play Store exige.")
-    if cfg.producao:
-        from waitress import serve
-        serve(app, host=cfg.http_host, port=cfg.http_porta, threads=8)
-    else:
-        app.run(host=cfg.http_host, port=cfg.http_porta, threaded=True, use_reloader=False)
+    try:
+        if cfg.producao:
+            from waitress import serve
+            serve(app, host=cfg.http_host, port=cfg.http_porta, threads=8)
+        else:
+            app.run(host=cfg.http_host, port=cfg.http_porta, threaded=True, use_reloader=False)
+    finally:
+        plataforma.esperar_emails(10)      # os e-mails ainda na fila saem antes de desligar
     return 0
 
 

@@ -7,10 +7,9 @@ os limites) e, passando do normal, sai um e-mail para MW_EMAIL_SEGURANCA (sem el
 
 - No máximo um e-mail do mesmo tipo a cada 6 horas.
 - O e-mail não leva e-mail, nome nem endereço de ninguém: só o que aconteceu, quantas vezes e o que fazer.
-- O envio sai numa linha de execução separada: um servidor de e-mail lento não segura o pedido nem o banco.
+- O envio vai pela fila de e-mails (plataforma.enviar_email): um servidor de e-mail lento não segura o pedido.
 """
 import logging
-import threading
 
 log = logging.getLogger("meterwatt.vigia")
 
@@ -52,7 +51,6 @@ class Vigia:
         self.p = plataforma
         self.contagens = {tipo: plataforma.limitador(f"vigia:{tipo}", regra[0], regra[1]) for tipo, regra in REGRAS.items()}
         self.avisos = plataforma.limitador("vigia:aviso", 1, AVISO_A_CADA_S)
-        self._envios = []
 
     def notar(self, tipo):
         """Conta um acontecimento. Passando do normal, avisa (uma vez a cada 6 horas por tipo)."""
@@ -73,12 +71,8 @@ class Vigia:
             return
         mensagem = (f"Aviso automático do servidor do MeterWatt ({self.p.cfg.url_publica}).\n\n{corpo}\n\n"
                     "Próximo aviso deste tipo: daqui a 6 horas, no mínimo.\n")
-        envio = threading.Thread(target=self.p.enviar_email, args=(para, f"[MeterWatt] {assunto}", mensagem), daemon=True)
-        envio.start()
-        self._envios.append(envio)
+        self.p.enviar_email(para, f"[MeterWatt] {assunto}", mensagem)      # pela fila: não segura o pedido
 
     def esperar_envios(self, tempo=5):
         """Para os testes: espera os e-mails saírem."""
-        for envio in self._envios:
-            envio.join(tempo)
-        self._envios = [e for e in self._envios if e.is_alive()]
+        self.p.esperar_emails(tempo)

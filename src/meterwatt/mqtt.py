@@ -13,6 +13,7 @@ Testado com o Mosquitto 2.0.18. Nessa versão o plugin não troca %c/%u pelo id 
 nos tópicos, por isso cada medidor tem um papel próprio com os tópicos escritos por extenso.
 """
 import json
+import re
 import logging
 import ssl
 
@@ -71,11 +72,21 @@ def comandos_do_medidor(mid, segredo, cliente=None):
     ]
 
 
-class Credenciais:
-    """Contas dos medidores no broker (plugin dynamic-security)."""
+ID_DE_MEDIDOR = re.compile(r"^mw-[A-Za-z0-9_-]{1,37}$")
 
-    def __init__(self, cliente):
+
+class Credenciais:
+    """Contas dos medidores no broker (plugin dynamic-security).
+
+    Só mexe em usuários com nome de medidor ("mw-...") e nunca nos reservados (o servidor e a provisão): sem essa
+    trava, um pareamento falso com o id do administrador trocava a senha dele e entregava o broker (revisão de 08/12)."""
+
+    def __init__(self, cliente, reservados=()):
         self.cliente = cliente
+        self.reservados = {r.lower() for r in reservados if r}
+
+    def _pode(self, mid):
+        return isinstance(mid, str) and bool(ID_DE_MEDIDOR.match(mid)) and mid.lower() not in self.reservados
 
     def _enviar(self, comandos, marca):
         if not self.cliente.is_connected():
@@ -84,9 +95,13 @@ class Credenciais:
         return info.rc == mqtt.MQTT_ERR_SUCCESS
 
     def registrar(self, mid, segredo, cliente=None):
+        if not self._pode(mid):
+            return False
         return self._enviar(comandos_do_medidor(mid, segredo, cliente), f"medidor:{mid}")
 
     def remover(self, mid):
+        if not self._pode(mid):
+            return False
         return self._enviar([{"command": "deleteClient", "username": mid}, {"command": "deleteRole", "rolename": f"medidor-{mid}"}],
                             f"remover:{mid}")
 
@@ -98,7 +113,7 @@ def iniciar(plataforma):
         cliente.username_pw_set(cfg.mqtt_usuario, cfg.mqtt_senha)
     if cfg.mqtt_tls:
         cliente.tls_set(cert_reqs=ssl.CERT_REQUIRED)
-    credenciais = Credenciais(cliente) if cfg.mqtt_dynsec else None
+    credenciais = Credenciais(cliente, (cfg.mqtt_usuario, cfg.mqtt_provisao_usuario, "meterwatt-servidor")) if cfg.mqtt_dynsec else None
 
     def ao_conectar(c, _u, _f, codigo, _p=None):
         if codigo != 0:

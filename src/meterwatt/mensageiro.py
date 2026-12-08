@@ -31,6 +31,8 @@ class MensageiroArquivo(Mensageiro):
     subpasta "antigos": assim a caixa de saída mostra só os desta vez, e ninguém abre por engano um
     link velho (que já foi usado ou trocado por um mais novo)."""
 
+    imediato = True        # gravar um arquivo é instantâneo: não precisa de fila (plataforma.enviar_email)
+
     def __init__(self, pasta):
         self.pasta = os.path.join(pasta, "caixa-de-saida")
         criar_pasta_privada(self.pasta)
@@ -82,6 +84,8 @@ class MensageiroSMTP(Mensageiro):
 
 class MensageiroMemoria(Mensageiro):
     """Para testes: guarda os e-mails numa lista."""
+
+    imediato = True
 
     def __init__(self):
         self.enviados = []

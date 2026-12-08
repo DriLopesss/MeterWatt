@@ -27,6 +27,9 @@ class Plataforma:
             except OSError:
                 pass
 
+        self._fila_emails = None
+        self._trava_emails = threading.Lock()
+
         # Trocado pelo cliente MQTT quando ele conecta (veja mqtt.py).
         self.publicar = lambda topico, mensagem: None
 
@@ -164,7 +167,36 @@ class Plataforma:
         return usuario["tarifa_kwh"] if usuario["tarifa_kwh"] is not None else self.cfg.tarifa_padrao
 
     def enviar_email(self, para, assunto, texto):
+        """Manda o e-mail sem segurar o pedido. Com SMTP, a conversa com o servidor de e-mail leva centenas de
+        milissegundos: se o pedido esperasse, "esqueci a senha" com um e-mail que tem conta demoraria mais que sem,
+        e daria para descobrir quem tem conta pelo tempo (revisão de 08/12). Por isso vai por uma fila, numa linha
+        de execução só para isso. A caixa de saída em arquivo (bancada) e a dos testes são instantâneas."""
+        if getattr(self.mensageiro, "imediato", False):
+            self._enviar_agora(para, assunto, texto)
+            return
+        with self._trava_emails:
+            if self._fila_emails is None:
+                import queue
+                self._fila_emails = queue.Queue()
+                threading.Thread(target=self._carteiro, name="meterwatt-emails", daemon=True).start()
+        self._fila_emails.put((para, assunto, texto))
+
+    def _enviar_agora(self, para, assunto, texto):
         try:
             self.mensageiro.enviar(para, assunto, texto)
         except Exception:   # um e-mail que não sai não pode derrubar o pedido
             pass
+
+    def _carteiro(self):
+        while True:
+            para, assunto, texto = self._fila_emails.get()
+            try:
+                self._enviar_agora(para, assunto, texto)
+            finally:
+                self._fila_emails.task_done()
+
+    def esperar_emails(self, tempo=10):
+        """Espera a fila de e-mails esvaziar (testes e desligamento do servidor)."""
+        fim = time.monotonic() + tempo
+        while self._fila_emails is not None and self._fila_emails.unfinished_tasks and time.monotonic() < fim:
+            time.sleep(0.01)

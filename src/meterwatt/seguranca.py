@@ -257,6 +257,20 @@ def resumir_ip(ip):
     return str(ipaddress.ip_network(f"{endereco}/{prefixo}", strict=False))
 
 
+def chave_de_rede(ip):
+    """A chave dos limites "por rede". No IPv6, cada casa recebe um /64 inteiro (bilhões de endereços): contar por
+    endereço deixava quem troca de endereço a cada pedido sem limite nenhum (revisão de 08/12). No IPv4, o endereço."""
+    try:
+        endereco = ipaddress.ip_address(ip)
+    except (TypeError, ValueError):
+        return "-"
+    if endereco.version == 6 and endereco.ipv4_mapped:
+        endereco = endereco.ipv4_mapped
+    if endereco.version == 4:
+        return str(endereco)
+    return str(ipaddress.ip_network(f"{endereco}/64", strict=False))
+
+
 def resumir_navegador(agente):
     """Só o tipo de navegador e de sistema, como 'Chrome no Android'."""
     agente = agente or ""

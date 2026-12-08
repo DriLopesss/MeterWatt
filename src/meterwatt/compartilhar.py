@@ -16,6 +16,7 @@ from .seguranca import hash_token, novo_token, token_com_formato_valido
 VALIDADE_S = 7 * 86400
 MAXIMO_PESSOAS = 5
 MAXIMO_CONVITES_DIA = 10
+MAXIMO_CONVITES_MESMO_EMAIL_DIA = 3
 
 
 def nome_no_email(nome):
@@ -37,6 +38,10 @@ def _email(texto):
 class Compartilhar:
     def __init__(self, plataforma):
         self.p = plataforma
+        # Contam cada e-mail mandado (e não as linhas de convite, que somem ao reenviar ou cancelar): sem isso, reenviar
+        # mandava e-mails sem limite, com o remetente do MeterWatt, para um endereço qualquer (revisão de 08/12).
+        self.limite_convites = plataforma.limitador("convites_conta", MAXIMO_CONVITES_DIA, 86400)
+        self.limite_convites_destino = plataforma.limitador("convites_destino", MAXIMO_CONVITES_MESMO_EMAIL_DIA, 86400)
 
     # ------------------------------------------------------------ quem pode ver o quê
 
@@ -90,8 +95,10 @@ class Compartilhar:
                                 "(SELECT COUNT(*) FROM convites_casa WHERE dono_id = ? AND expira_em >= ?)", (uid, uid, agora)).fetchone()[0]
         if ocupados >= MAXIMO_PESSOAS:
             raise ErroDeNegocio(f"A casa pode ser compartilhada com até {MAXIMO_PESSOAS} pessoas, contando os convites pendentes.", 400)
-        if conn.execute("SELECT COUNT(*) FROM convites_casa WHERE dono_id = ? AND criado_em >= ?", (uid, agora - 86400)).fetchone()[0] >= MAXIMO_CONVITES_DIA:
+        if self.limite_convites.esgotado(uid, agora):
             raise ErroDeNegocio("Muitos convites hoje. Tente de novo amanhã.", 429)
+        if self.limite_convites_destino.esgotado(email, agora):
+            raise ErroDeNegocio("Esse e-mail já recebeu convites demais hoje. Tente de novo amanhã.", 429)
         if conn.execute("SELECT 1 FROM acessos_casa a JOIN usuarios u ON u.id = a.convidado_id WHERE a.dono_id = ? AND lower(u.email) = ?",
                         (uid, email)).fetchone():
             raise ErroDeNegocio("Essa pessoa já vê a sua casa.", 400)
@@ -101,6 +108,8 @@ class Compartilhar:
             conn.execute("INSERT INTO convites_casa (dono_id, email, token_hash, criado_em, expira_em) VALUES (?, ?, ?, ?, ?)",
                          (uid, email, hash_token(token), agora, agora + VALIDADE_S))
             self.p.auditar(conn, uid, "casa_convite", None, ip)
+        self.limite_convites.registrar(uid, agora)
+        self.limite_convites_destino.registrar(email, agora)
         # O assunto é fixo: o nome vem de quem cadastrou a conta, e o e-mail vai para um endereço qualquer.
         self.p.enviar_email(email, "Convite para ver o consumo de energia de uma casa no MeterWatt", (
             f"Olá.\n\nUma pessoa que usa o MeterWatt (nome na conta: \"{nome_no_email(sessao['nome'])}\") convidou você para ver "

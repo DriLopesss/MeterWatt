@@ -124,7 +124,7 @@ class ProvedorMercadoPago:
             return False
         texto = f"id:{str(id_do_dado).lower()};request-id:{id_do_pedido or ''};ts:{ts};"
         esperado = hmac.new(self.segredo.encode(), texto.encode(), hashlib.sha256).hexdigest()
-        return hmac.compare_digest(esperado, v1)
+        return hmac.compare_digest(esperado.encode(), v1.encode("utf-8", "replace"))   # bytes: texto fora do ASCII quebraria
 
 
 def criar_provedor(cfg):
@@ -302,7 +302,8 @@ class Pagamentos:
         para saber QUAL assinatura consultar. Devolve o status HTTP."""
         if getattr(self.provedor, "nome", None) != "mercadopago":
             return 404
-        id_do_dado = parametros.get("data.id") or ((corpo.get("data") or {}).get("id") if isinstance(corpo, dict) else None)
+        dado = corpo.get("data") if isinstance(corpo, dict) else None
+        id_do_dado = parametros.get("data.id") or (dado.get("id") if isinstance(dado, dict) else None)
         if not self.provedor.webhook_valido(cabecalhos.get("x-signature"), cabecalhos.get("x-request-id"), id_do_dado):
             return 401
         tipo = (corpo.get("type") if isinstance(corpo, dict) else None) or parametros.get("type")

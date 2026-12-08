@@ -256,15 +256,15 @@ class Privacidade:
         if u["totp_ativado_em"]:
             segredo = self.p.cofre.decifrar(u["totp_cifrado"])
             passo = confere_totp(segredo, codigo or "", self.p.agora(), u["totp_ultimo_passo"])
-            if passo:
-                conn.execute("UPDATE usuarios SET totp_ultimo_passo = ? WHERE id = ?", (passo, uid))
+            if passo and conn.execute("UPDATE usuarios SET totp_ultimo_passo = ? WHERE id = ? AND COALESCE(totp_ultimo_passo, 0) < ?",
+                                      (passo, uid, passo)).rowcount:
                 return u
             normal = normalizar_codigo_backup(codigo or "")
             if normal:
                 linha = conn.execute("SELECT id FROM codigos_backup WHERE usuario_id = ? AND codigo_hash = ? AND usado_em IS NULL",
                                      (uid, self.p.cofre.hmac(normal))).fetchone()
-                if linha:
-                    conn.execute("UPDATE codigos_backup SET usado_em = ? WHERE id = ?", (self.p.agora(), linha["id"]))
+                if linha and conn.execute("UPDATE codigos_backup SET usado_em = ? WHERE id = ? AND usado_em IS NULL",
+                                          (self.p.agora(), linha["id"])).rowcount:
                     return u
             self.p.limite_confirmacao.registrar(uid, agora)
             raise ErroDeNegocio("Código de verificação incorreto.", 403, "codigo_incorreto")
