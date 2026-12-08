@@ -38,7 +38,37 @@ mimetypes.add_type("application/manifest+json", ".webmanifest")
 mimetypes.add_type("image/webp", ".webp")
 
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; "
-       "connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+       "connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; "
+       "form-action 'self'; frame-ancestors 'none'; "
+       # Trusted Types: o navegador recusa texto solto em innerHTML, eval, src de <script> e afins. Só a política
+       # "meterwatt" (app.js) cria endereços de script, e só os de uma lista fixa.
+       "require-trusted-types-for 'script'; trusted-types meterwatt; "
+       "report-uri /api/csp; report-to csp")
+# Relatórios de violação da CSP: quantos registrar por minuto, por rede (o resto é descartado sem registrar).
+RELATORIOS_CSP_POR_MINUTO = 20
+
+
+def _limpo(texto, tamanho=200):
+    texto = str(texto or "")
+    return re.sub(r"[^\x20-\x7e]", "?", texto.split("?", 1)[0])[:tamanho]
+
+
+def _ler_relatorios_csp(bruto):
+    """Os dois formatos: report-uri ({"csp-report": {...}}) e Reporting API ([{"type": "csp-violation", "body": {...}}])."""
+    try:
+        dados = json.loads(bruto.decode("utf-8", "replace"))
+    except ValueError:
+        return []
+    itens = []
+    if isinstance(dados, dict) and isinstance(dados.get("csp-report"), dict):
+        r = dados["csp-report"]
+        itens.append((r.get("violated-directive") or r.get("effective-directive"), r.get("blocked-uri"), r.get("document-uri")))
+    elif isinstance(dados, list):
+        for item in dados[:10]:
+            corpo = item.get("body") if isinstance(item, dict) else None
+            if isinstance(corpo, dict):
+                itens.append((corpo.get("effectiveDirective"), corpo.get("blockedURL"), corpo.get("documentURL")))
+    return [f"diretiva={_limpo(d, 60)} bloqueado={_limpo(b)} pagina={_limpo(p)}" for d, b, p in itens]
 
 
 def criar_app(plataforma):
@@ -98,6 +128,13 @@ def criar_app(plataforma):
             raise ErroDeNegocio("Muitos pedidos deste endereço. Tente de novo mais tarde.", 429, "muitas_tentativas")
         plataforma.limite_formularios_ip.registrar(ip() or "-", agora)
 
+    def limite_de_links():
+        agora = plataforma.agora()
+        if plataforma.limite_links_ip.esgotado(ip() or "-", agora):
+            raise ErroDeNegocio("Muitos links abertos a partir deste endereço. Tente de novo em alguns minutos.", 429,
+                                "muitas_tentativas")
+        plataforma.limite_links_ip.registrar(ip() or "-", agora)
+
     def exige_sessao(etapa="completa", liberado_sem_2fa=False):
         """Protege a rota. `etapa` diz em que ponto da entrada a sessão precisa estar."""
         def decorador(funcao):
@@ -113,7 +150,8 @@ def criar_app(plataforma):
                     enviado = request.headers.get("X-CSRF-Token", "")
                     if not enviado or not hmac.compare_digest(enviado, sessao["csrf"]):
                         raise ErroDeNegocio("A página ficou desatualizada. Recarregue e tente de novo.", 403, "csrf")
-                if cfg.exigir_2fa and etapa == "completa" and not liberado_sem_2fa and not sessao["totp_ativado_em"]:
+                if (cfg.exigir_2fa and etapa == "completa" and not liberado_sem_2fa and not sessao["totp_ativado_em"]
+                        and sessao.get("metodo") != "passkey"):      # a chave de acesso já vale como duas etapas
                     raise ErroDeNegocio("Ative a verificação em duas etapas para usar o painel.", 403, "2fa_obrigatorio")
                 casa = request.headers.get("X-MW-Casa")
                 if casa:
@@ -132,6 +170,8 @@ def criar_app(plataforma):
     def conferir_origem():
         if request.method not in METODOS_QUE_ALTERAM:
             return None
+        if request.path == "/api/csp":
+            return None      # o próprio navegador manda, num formato que não é application/json
         site = request.headers.get("Sec-Fetch-Site")
         if site and site not in ("same-origin", "none"):
             raise ErroDeNegocio("Pedido de outro site recusado.", 403, "origem")
@@ -153,7 +193,12 @@ def criar_app(plataforma):
         h["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()"
         h["Cross-Origin-Opener-Policy"] = "same-origin"
         h["Cross-Origin-Resource-Policy"] = "same-origin"
+        h["Cross-Origin-Embedder-Policy"] = "require-corp"
+        h["Origin-Agent-Cluster"] = "?1"
+        h["X-Permitted-Cross-Domain-Policies"] = "none"
+        h["Reporting-Endpoints"] = 'csp="/api/csp"'
         if cfg.cookie_seguro:
+            h["Content-Security-Policy"] = CSP + "; upgrade-insecure-requests"
             h["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
         if request.path.startswith("/api/") or request.path == "/":
             h["Cache-Control"] = "no-store"
@@ -239,6 +284,24 @@ def criar_app(plataforma):
                  "Policy: https://github.com/DriLopesss/MeterWatt/blob/main/SECURITY.md\n")
         return Response(texto, mimetype="text/plain")
 
+    # ------------------------------------------------------------ relatórios de violação da CSP
+
+    relatorios_csp = {}
+
+    @app.post("/api/csp")
+    def relatorio_csp():
+        """Onde o navegador avisa que a CSP bloqueou algo (um script injetado, por exemplo). Só vai para o registro
+        do servidor, resumido: diretiva, o que foi bloqueado (sem a parte depois do "?") e a página. Nada da conta."""
+        minuto = int(plataforma.agora() // 60)
+        chave = (ip() or "-", minuto)
+        if len(relatorios_csp) > 5000:
+            relatorios_csp.clear()
+        relatorios_csp[chave] = relatorios_csp.get(chave, 0) + 1
+        if relatorios_csp[chave] <= RELATORIOS_CSP_POR_MINUTO:
+            for r in _ler_relatorios_csp(request.get_data(cache=False)[:16 * 1024]):
+                log.warning("CSP bloqueou: %s", r)
+        return Response(status=204)
+
     # ------------------------------------------------------------ público
 
     @app.get("/api/publico/info")
@@ -270,10 +333,12 @@ def criar_app(plataforma):
 
     @app.post("/api/espera/confirmar")
     def espera_confirmar():
+        limite_de_links()
         return ok(espera.confirmar(corpo().get("token")))
 
     @app.post("/api/espera/sair")
     def espera_sair():
+        limite_de_links()
         espera.sair(corpo().get("token"))
         return ok({"mensagem": "Pronto: o seu e-mail foi apagado da lista."})
 
@@ -288,6 +353,7 @@ def criar_app(plataforma):
 
     @app.post("/api/conta/confirmar")
     def confirmar():
+        limite_de_links()
         r = contas.confirmar_email(corpo().get("token"), ip())
         if r == "ja_confirmado":
             return ok({"mensagem": "Este e-mail já estava confirmado. É só entrar.", "situacao": r})
@@ -326,6 +392,7 @@ def criar_app(plataforma):
                 raise ErroDeNegocio("A página ficou desatualizada. Recarregue e tente de novo.", 403, "csrf")
             contas.sair(sessao, ip())
         resposta, _ = ok()
+        resposta.headers["Clear-Site-Data"] = '"cache"'      # nada da conta fica no cache deste navegador
         return apagar_cookie(resposta)
 
     @app.get("/api/conta/eu")
@@ -341,11 +408,13 @@ def criar_app(plataforma):
 
     @app.post("/api/conta/redefinir/conferir")
     def redefinir_conferir():
+        limite_de_links()
         contas.conferir_link_redefinicao(corpo().get("token"))
         return ok({"vale": True})
 
     @app.post("/api/conta/redefinir")
     def redefinir():
+        limite_de_links()
         d = corpo()
         contas.redefinir_senha(d.get("token"), d.get("senha"), ip())
         resposta, _ = ok({"mensagem": "Senha nova criada. Entre com ela."})
@@ -380,6 +449,41 @@ def criar_app(plataforma):
     def codigos_backup():
         d = corpo()
         return ok(contas.novos_codigos_backup(g.sessao, d.get("senha"), d.get("codigo"), ip()))
+
+    # ------------------------------------------------------------ chaves de acesso (passkeys, passkeys.py)
+
+    def origem_do_pedido():
+        return request.host_url.rstrip("/")
+
+    @app.post("/api/conta/passkey/opcoes")
+    def passkey_opcoes_entrada():
+        return ok(plataforma.passkeys.opcoes_de_entrada(origem_do_pedido(), ip()))
+
+    @app.post("/api/conta/passkey/entrar")
+    def passkey_entrar():
+        r = contas.entrar_com_passkey(corpo(), origem_do_pedido(), ip(), agente(), request.cookies.get(cookie_aparelho))
+        resposta, _ = ok({"etapa": r["etapa"], "csrf": r["csrf"]})
+        return gravar_aparelho(gravar_cookie(resposta, r["token"], r["etapa"]), r.get("aparelho"))
+
+    @app.get("/api/conta/passkeys")
+    @exige_sessao(liberado_sem_2fa=True)
+    def passkeys_lista():
+        return ok(plataforma.passkeys.listar(g.sessao))
+
+    @app.post("/api/conta/passkeys/opcoes")
+    @exige_sessao(liberado_sem_2fa=True)
+    def passkeys_opcoes():
+        return ok(plataforma.passkeys.opcoes_de_cadastro(g.sessao, corpo(), origem_do_pedido(), ip()))
+
+    @app.post("/api/conta/passkeys")
+    @exige_sessao(liberado_sem_2fa=True)
+    def passkeys_criar():
+        return ok(plataforma.passkeys.cadastrar(g.sessao, corpo(), origem_do_pedido(), agente(), ip()), 201)
+
+    @app.delete("/api/conta/passkeys/<int:pid>")
+    @exige_sessao(liberado_sem_2fa=True)
+    def passkeys_apagar(pid):
+        return ok(plataforma.passkeys.apagar(g.sessao, pid, corpo(), ip()))
 
     @app.get("/api/conta/sessoes")
     @exige_sessao(liberado_sem_2fa=True)
@@ -586,6 +690,7 @@ def criar_app(plataforma):
     @app.post("/api/casa/aceitar")
     @exige_sessao()
     def casa_aceitar():
+        limite_de_links()
         return ok(plataforma.compartilhar.aceitar(g.sessao, corpo(), ip()))
 
     @app.delete("/api/casa/casas/<int:dono>")
@@ -733,6 +838,7 @@ def criar_app(plataforma):
         d = corpo()
         privacidade.excluir_conta(g.sessao, d.get("senha"), d.get("codigo"), ip())
         resposta, _ = ok({"mensagem": "Conta excluída."})
+        resposta.headers["Clear-Site-Data"] = '"cache", "storage"'
         return apagar_cookie(resposta)
 
     return app

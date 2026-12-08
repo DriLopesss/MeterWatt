@@ -110,14 +110,14 @@ class Contas:
     def _link(self, rota, token=None):
         return f"{self.p.cfg.url_publica}/#{rota}" + (f"/{token}" if token else "")
 
-    def _criar_sessao(self, conn, uid, etapa, ip, agente):
+    def _criar_sessao(self, conn, uid, etapa, ip, agente, metodo="senha"):
         agora = self.p.agora()
         token, csrf = novo_token(), novo_token()
         validade = VALIDADE_ETAPA_2FA_S if etapa == "aguardando_2fa" else self.p.cfg.sessao_maxima_dias * 86400
         conn.execute(
-            "INSERT INTO sessoes (usuario_id, token_hash, csrf, etapa, criada_em, ultimo_uso, expira_em, ip_resumido, navegador) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (uid, hash_token(token), csrf, etapa, agora, agora, agora + validade, resumir_ip(ip), resumir_navegador(agente)))
+            "INSERT INTO sessoes (usuario_id, token_hash, csrf, etapa, criada_em, ultimo_uso, expira_em, ip_resumido, navegador, "
+            "metodo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (uid, hash_token(token), csrf, etapa, agora, agora, agora + validade, resumir_ip(ip), resumir_navegador(agente), metodo))
         return token, csrf
 
     # ------------------------------------------------------------ navegador novo
@@ -295,12 +295,21 @@ class Contas:
             r["aparelho"] = self.reconhecer_aparelho(conn, u, aparelho, ip, agente)
         return r
 
+    def entrar_com_passkey(self, dados, origem, ip=None, agente=None, aparelho=None):
+        """Entrada sem senha: a chave de acesso já vale como duas etapas (o aparelho confere a digital, o rosto ou o PIN)."""
+        u = self.p.passkeys.entrar(dados, origem, ip)
+        conn = self.p.db()
+        with conn:
+            token, csrf = self._criar_sessao(conn, u["id"], "completa", ip, agente, "passkey")
+            self.p.auditar(conn, u["id"], "login_passkey", None, ip)
+        return {"token": token, "csrf": csrf, "etapa": "completa", "aparelho": self.reconhecer_aparelho(conn, u, aparelho, ip, agente)}
+
     def sessao_atual(self, token):
         if not token_com_formato_valido(token):
             return None
         conn = self.p.db()
         linha = conn.execute(
-            "SELECT s.id AS sessao_id, s.usuario_id, s.csrf, s.etapa, s.tentativas_2fa, s.criada_em, s.ultimo_uso, "
+            "SELECT s.id AS sessao_id, s.usuario_id, s.csrf, s.etapa, s.tentativas_2fa, s.criada_em, s.ultimo_uso, s.metodo, "
             "s.expira_em, u.email, u.nome, u.totp_ativado_em, u.tarifa_kwh, u.meta_mensal_reais, u.ligacao "
             "FROM sessoes s JOIN usuarios u ON u.id = s.usuario_id WHERE s.token_hash = ?", (hash_token(token),)).fetchone()
         if not linha:
@@ -359,7 +368,7 @@ class Contas:
             else:
                 conn.execute("UPDATE codigos_backup SET usado_em = ? WHERE id = ?", (agora, backup["id"]))
             conn.execute("DELETE FROM sessoes WHERE id = ?", (sessao["sessao_id"],))
-            token, csrf = self._criar_sessao(conn, uid, "completa", ip, agente)
+            token, csrf = self._criar_sessao(conn, uid, "completa", ip, agente, "senha+2fa")
             self.p.auditar(conn, uid, "login" if backup is None else "login_codigo_backup", None, ip)
         if backup is not None:
             restantes = conn.execute("SELECT COUNT(*) FROM codigos_backup WHERE usuario_id = ? AND usado_em IS NULL",
@@ -556,6 +565,8 @@ class Contas:
         return {
             "nome": sessao["nome"], "email": sessao["email"], "etapa": sessao["etapa"], "csrf": sessao["csrf"],
             "dois_fatores": bool(sessao["totp_ativado_em"]), "codigos_backup_restantes": restantes,
+            "passkeys": conn.execute("SELECT COUNT(*) FROM passkeys WHERE usuario_id = ?", (sessao["usuario_id"],)).fetchone()[0],
+            "entrou_com": sessao.get("metodo") or "senha",
             "exigir_2fa": self.p.cfg.exigir_2fa,
             "tarifa_kwh": sessao["tarifa_kwh"], "tarifa_padrao": self.p.cfg.tarifa_padrao,
             "meta_mensal_reais": sessao["meta_mensal_reais"], "ligacao": sessao["ligacao"],

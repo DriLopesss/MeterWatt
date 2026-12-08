@@ -417,6 +417,33 @@ MIGRACOES = [
     );
     CREATE INDEX tentativas_busca ON tentativas(nome, chave, instante);
     """,
+    # 21: chaves de acesso (passkeys). Só a chave pública de cada uma; o desafio de cada pedido fica como hash e vale
+    # uma vez. webauthn_id: o número aleatório que o aparelho guarda para dizer de quem é a chave (nada do e-mail).
+    # metodo: como a sessão foi aberta ("senha", "senha+2fa" ou "passkey").
+    """
+    CREATE TABLE passkeys (
+        id INTEGER PRIMARY KEY,
+        usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+        credencial_id TEXT NOT NULL UNIQUE,
+        chave_publica BLOB NOT NULL,
+        algoritmo INTEGER NOT NULL,
+        contador INTEGER NOT NULL DEFAULT 0,
+        nome TEXT NOT NULL,
+        transportes TEXT,
+        sincronizada INTEGER NOT NULL DEFAULT 0,
+        criada_em REAL NOT NULL,
+        ultimo_uso REAL
+    );
+    CREATE INDEX passkeys_usuario ON passkeys(usuario_id);
+    CREATE TABLE desafios_webauthn (
+        desafio_hash TEXT PRIMARY KEY,
+        usuario_id INTEGER REFERENCES usuarios(id) ON DELETE CASCADE,
+        finalidade TEXT NOT NULL,
+        expira_em REAL NOT NULL
+    );
+    ALTER TABLE usuarios ADD COLUMN webauthn_id TEXT;
+    ALTER TABLE sessoes ADD COLUMN metodo TEXT;
+    """,
 ]
 
 

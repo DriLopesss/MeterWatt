@@ -14,6 +14,19 @@ const $ = (sel, raiz = document) => raiz.querySelector(sel);
 const $$ = (sel, raiz = document) => Array.from(raiz.querySelectorAll(sel));
 const semMovimento = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+/* Trusted Types (a CSP do servidor exige): o navegador só aceita endereço de script criado por esta política,
+ * e ela só cria os desta lista. Um script injetado não consegue carregar outro nem usar innerHTML com texto. */
+const SCRIPTS_PERMITIDOS = new Set(["/sw.js", "/estatico/demonstracao.js"]);
+const politicaTT = window.trustedTypes && window.trustedTypes.createPolicy
+  ? window.trustedTypes.createPolicy("meterwatt", {
+    createScriptURL: (endereco) => {
+      if (SCRIPTS_PERMITIDOS.has(endereco)) return endereco;
+      throw new TypeError(`Script fora da lista: ${endereco}`);
+    },
+  })
+  : null;
+const enderecoDeScript = (endereco) => (politicaTT ? politicaTT.createScriptURL(endereco) : endereco);
+
 /* ------------------------------------------------------------------ utilidades */
 
 function el(tag, attrs = {}, ...filhos) {
@@ -1232,7 +1245,98 @@ function perguntarPapel(dialogo, novo, entradas) {
 async function telaSeguranca() {
   await carregarEu();
   desenharDoisFatores();
-  await desenharSessoes();
+  await Promise.all([desenharPasskeys(), desenharSessoes()]);
+}
+
+/* ------------------------------------------------------------------ chaves de acesso (WebAuthn) */
+
+const base64url = {
+  bytes: (texto) => {
+    const base = texto.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((texto.length + 3) % 4);
+    return Uint8Array.from(atob(base), (c) => c.charCodeAt(0));
+  },
+  texto: (dados) => {
+    let bin = "";
+    new Uint8Array(dados).forEach((b) => { bin += String.fromCharCode(b); });
+    return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  },
+};
+
+// Precisa de HTTPS (ou localhost): pelo IP da rede de casa, o navegador nem oferece.
+const passkeyPossivel = () => !!(window.PublicKeyCredential && window.isSecureContext && navigator.credentials);
+
+function erroDePasskey(e) {
+  if (e instanceof ErroApi) return e.message;
+  if (e && e.name === "NotAllowedError") return "Cancelado, ou o tempo acabou. Tente de novo quando quiser.";
+  if (e && e.name === "InvalidStateError") return "Este aparelho já tem uma chave de acesso desta conta.";
+  if (e && e.name === "SecurityError") return "O navegador recusou: abra o MeterWatt pelo endereço oficial (com HTTPS) e tente de novo.";
+  return "Não deu para usar a chave de acesso neste aparelho.";
+}
+
+async function entrarComPasskey() {
+  const erro = $("#erro-passkey");
+  const botao = $("#botao-passkey");
+  erro.textContent = "";
+  botao.disabled = true;
+  try {
+    const o = await api("POST", "/api/conta/passkey/opcoes");
+    const c = await navigator.credentials.get({ publicKey: {
+      challenge: base64url.bytes(o.challenge), rpId: o.rpId, timeout: o.timeout, userVerification: o.userVerification, allowCredentials: [],
+    } });
+    const credencial = { id: c.id, type: c.type, response: {
+      clientDataJSON: base64url.texto(c.response.clientDataJSON), authenticatorData: base64url.texto(c.response.authenticatorData),
+      signature: base64url.texto(c.response.signature), userHandle: c.response.userHandle ? base64url.texto(c.response.userHandle) : null,
+    } };
+    await depoisDeEntrar(await api("POST", "/api/conta/passkey/entrar", { credencial }));
+  } catch (e) {
+    erro.textContent = erroDePasskey(e);
+  } finally {
+    botao.disabled = false;
+  }
+}
+
+async function criarPasskey() {
+  let opcoes = null;
+  await confirmar({ titulo: "Criar chave de acesso", texto: "Depois da senha, o aparelho pede a digital, o rosto ou o PIN.",
+    botao: "Continuar", pedirCodigo: !!estado.eu.dois_fatores,
+    enviar: async (d) => { opcoes = await api("POST", "/api/conta/passkeys/opcoes", d); } });
+  if (!opcoes) return;
+  try {
+    const c = await navigator.credentials.create({ publicKey: {
+      ...opcoes,
+      challenge: base64url.bytes(opcoes.challenge),
+      user: { ...opcoes.user, id: base64url.bytes(opcoes.user.id) },
+      excludeCredentials: opcoes.excludeCredentials.map((x) => ({ ...x, id: base64url.bytes(x.id) })),
+    } });
+    const transportes = typeof c.response.getTransports === "function" ? c.response.getTransports() : [];
+    const credencial = { id: c.id, type: c.type, response: {
+      clientDataJSON: base64url.texto(c.response.clientDataJSON), attestationObject: base64url.texto(c.response.attestationObject),
+      transports: transportes,
+    } };
+    desenharPasskeys(await api("POST", "/api/conta/passkeys", { credencial }));
+    avisar("Chave de acesso criada. Da próxima vez, entre com ela.");
+  } catch (e) {
+    avisar(erroDePasskey(e), true);
+  }
+}
+
+async function desenharPasskeys(lista) {
+  const r = lista || await api("GET", "/api/conta/passkeys");
+  const possivel = passkeyPossivel();
+  $("#passkey-indisponivel").hidden = possivel;
+  $("#criar-passkey").hidden = !possivel;
+  $("#criar-passkey").disabled = r.passkeys.length >= r.maximo;
+  $("#lista-passkeys").replaceChildren(...(r.passkeys.length ? r.passkeys.map((k) => el("li", {},
+    el("div", { class: "info" }, el("strong", {}, k.nome),
+      el("small", {}, `Criada em ${fmt.quando(k.criada_em)}${k.ultimo_uso ? ` | último uso ${fmt.relativo(k.ultimo_uso)}` : " | ainda não usada"}${k.sincronizada ? " | sincronizada na nuvem do aparelho" : ""}`)),
+    el("button", { class: "discreto perigo", type: "button", onclick: async () => {
+      let nova = null;
+      await confirmar({ titulo: `Apagar a chave "${k.nome}"?`, texto: "Ela para de servir para entrar. A senha continua valendo.",
+        botao: "Apagar chave", pedirCodigo: !!estado.eu.dois_fatores,
+        enviar: async (d) => { nova = await api("DELETE", `/api/conta/passkeys/${k.id}`, d); } });
+      if (nova) { desenharPasskeys(nova); avisar("Chave de acesso apagada."); }
+    } }, "Apagar")))
+    : [el("li", { class: "dica" }, "Nenhuma chave de acesso ainda.")]));
 }
 
 function desenharDoisFatores(codigosNovos) {
@@ -1320,6 +1424,9 @@ async function desenharSessoes() {
 }
 
 function ligarSeguranca() {
+  $("#criar-passkey").addEventListener("click", () => criarPasskey().catch((e) => avisar(erroDePasskey(e), true)));
+  $("#entrar-passkey").hidden = !passkeyPossivel();
+  $("#botao-passkey").addEventListener("click", entrarComPasskey);
   formulario($("#form-senha"), async (d, form) => {
     const r = await api("POST", "/api/conta/senha", d);
     form.reset();
@@ -2561,7 +2668,9 @@ function registrarServiceWorker() {
       if (estado.rota === "avisos") mostrar();
     }
   });
-  navigator.serviceWorker.register("/sw.js").catch(() => {});
+  try {
+    navigator.serviceWorker.register(enderecoDeScript("/sw.js")).catch(() => {});
+  } catch { /* sem service worker: o app funciona, só não fica instalável */ }
   navigator.serviceWorker.ready.then((r) => { app.ativo = r; }).catch(() => {});
   // No celular, o app fica aberto por dias: ao voltar para ele, confere se saiu versão nova.
   document.addEventListener("visibilitychange", () => {
@@ -2807,7 +2916,13 @@ function sairDaDemonstracao() {
 }
 
 function carregarScript(endereco) {
-  return new Promise((pronto, falhou) => document.head.append(el("script", { src: endereco, onload: pronto, onerror: falhou })));
+  return new Promise((pronto, falhou) => {
+    const script = document.createElement("script");
+    script.addEventListener("load", pronto);
+    script.addEventListener("error", falhou);
+    try { script.src = enderecoDeScript(endereco); } catch (e) { falhou(e); return; }
+    document.head.append(script);
+  });
 }
 
 async function prepararDemonstracao() {
@@ -2990,7 +3105,12 @@ function yamlHomeAssistant(chave) {
 
 function ligarIntegracao() {
   formulario($("#form-ha"), async (d, form) => {
-    const r = await api("POST", "/api/integracao", { nome: d.nome });
+    // A chave vale até ser cancelada, mesmo depois de trocar a senha: por isso a senha de novo.
+    let r = null;
+    await confirmar({ titulo: "Criar chave de integração", texto: "Quem tiver a chave vê o consumo da casa até você cancelá-la.",
+      botao: "Criar chave", pedirCodigo: !!(estado.eu && estado.eu.dois_fatores),
+      enviar: async (c) => { r = await api("POST", "/api/integracao", { nome: d.nome, ...c }); } });
+    if (!r) return;
     form.reset();
     desenharChaves(r);
     $("#ha-yaml").textContent = yamlHomeAssistant(r.chave);
@@ -3076,7 +3196,12 @@ function desenharCompartilhar(r) {
 
 function ligarCompartilhar() {
   formulario($("#form-convidar"), async (d, form) => {
-    const r = await api("POST", "/api/casa/convites", { email: d.email });
+    // A senha de novo: o acesso continua depois de trocar a senha, então quem roubou só a sessão não se convida.
+    let r = null;
+    await confirmar({ titulo: "Convidar para ver a casa", texto: `${d.email} vai ver o consumo da sua casa até você tirar o acesso.`,
+      botao: "Enviar convite", pedirCodigo: !!(estado.eu && estado.eu.dois_fatores),
+      enviar: async (c) => { r = await api("POST", "/api/casa/convites", { email: d.email, ...c }); } });
+    if (!r) return;
     desenharCompartilhar(r);
     form.reset();
     avisar(r.aviso || "Convite enviado por e-mail.");

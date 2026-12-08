@@ -8,7 +8,7 @@ pessoa (celular de verdade, HTTPS, placa).
 
 Situação em 26/11/2026: antes do visual novo, **40 de 40 F** certos (depois de corrigir o erro 500 do relatório
 numa conta sem medidor). Depois do visual novo (PR #25), **43 de 43 F**; depois dos efeitos elétricos (PR #27), **48 de 48 F**,
-e **26 de 26 M** no ensaio geral.
+e **26 de 26 M** no ensaio geral. Em 08/12/2026, com as chaves de acesso e os Trusted Types, **51 de 51 F** e **26 de 26 M**.
 
 ## Página inicial e lista de espera
 - **F01** A página inicial abre, com título, calculadora e lista de espera.
@@ -32,12 +32,14 @@ e **26 de 26 M** no ensaio geral.
 - **F17** A lista de sessões abertas aparece em Segurança.
 - **F18** Privacidade: autorizações, baixar meus dados (arquivo) e atividade da conta.
 - **F19** Plano: pagamento de teste aprovado vira plano Casa, com o botão de cancelar.
-- **F20** Home Assistant: criar uma chave só de leitura.
-- **F21** Compartilhar a casa: convidar por e-mail.
+- **F20** Home Assistant: criar uma chave só de leitura (pede a senha de novo).
+- **F21** Compartilhar a casa: convidar por e-mail (pede a senha de novo).
 - **F22** Avisos: preferências de cada aviso (notificação e e-mail).
 - **F23** Sair da conta; o painel passa a pedir login.
 - **F24** Esqueci a senha: o link chega, a tela confere o link e a senha nova funciona.
 - **F25** Link de senha velho ou cortado avisa na hora e oferece pedir outro.
+- **F26** Segurança: criar uma chave de acesso (passkey), pedindo a senha de novo (autenticador virtual do Chromium).
+- **F27** Entrar com a chave de acesso, sem digitar a senha.
 
 ## Telas com dados (modo demonstração)
 - **F30** A demonstração abre pelo botão da página inicial, com a faixa de aviso.
@@ -67,6 +69,7 @@ e **26 de 26 M** no ensaio geral.
 - **F60** Com "reduzir movimento" ligado no aparelho, o app abre e funciona.
 - **F61** O Tab chega aos controles (começando pelo "Pular para o conteúdo").
 - **F62** Todo gráfico tem descrição em texto (aria-label).
+- **F63** Nenhuma violação da CSP (nem dos Trusted Types) registrada pelo servidor durante a conferência.
 
 ## Medidor e MQTT (ensaio geral)
 - **M01** Pareamento pelo código, com senha própria por medidor e TLS na porta 8883.

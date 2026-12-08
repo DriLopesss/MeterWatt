@@ -40,6 +40,11 @@ class Plataforma:
         # Códigos errados da verificação em duas etapas, por conta. Não zera ao acertar a senha: sem isso, quem
         # tem a senha entra de novo a cada 4 erros e tenta o código sem fim (achado da revisão de 25/11).
         self.limite_2fa_conta = self.limitador("2fa_conta", 10, 60 * 60)
+        # Links com token (confirmar e-mail, redefinir a senha, lista de espera, convite da casa), por rede. Os tokens
+        # têm 256 bits e não dá para adivinhar, mas um robô testando links não precisa de resposta ilimitada.
+        self.limite_links_ip = self.limitador("links_ip", 30, 15 * 60)
+        # Chaves de acesso (passkeys): pedidos de entrada por rede.
+        self.limite_passkey_ip = self.limitador("passkey_ip", 30, 15 * 60)
 
         # Senha própria por medidor: quem cria e apaga é o cliente MQTT, quando o broker
         # usa o plugin dynamic-security (veja mqtt.py). Sem ele, ninguém faz nada.
@@ -57,6 +62,7 @@ class Plataforma:
         from .compartilhar import Compartilhar
         from .qualidade import Qualidade
         from .integracao import Integracao
+        from .passkeys import Passkeys
         from .vazadas import SenhasVazadas
         from .medidores import Medidores
         from .notificacoes import Notificacoes
@@ -77,6 +83,7 @@ class Plataforma:
         self.compartilhar = Compartilhar(self)
         self.qualidade = Qualidade(self)
         self.integracao = Integracao(self)
+        self.passkeys = Passkeys(self)
         self.notificacoes = Notificacoes(self)
         self.vazadas = SenhasVazadas(cfg.senhas_vazadas)
 

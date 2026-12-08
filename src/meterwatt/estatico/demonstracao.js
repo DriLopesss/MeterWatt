@@ -693,7 +693,7 @@
       controlador: null, email_privacidade: null, encarregado: null };
   }
   function eu() {
-    return { nome: "Visitante", email: "visitante@demonstracao.exemplo", etapa: "completa", csrf: "demonstracao", dois_fatores: false, codigos_backup_restantes: 0,
+    return { nome: "Visitante", email: "visitante@demonstracao.exemplo", etapa: "completa", csrf: "demonstracao", dois_fatores: false, codigos_backup_restantes: 0, passkeys: 0, entrou_com: "senha",
       exigir_2fa: false, tarifa_kwh: E.tarifa, tarifa_padrao: null, meta_mensal_reais: E.meta, consentimento_consumo: E.aceites.consumo,
       avisos_nao_lidos: E.avisosLidos ? 0 : 3, plano: E.plano, ligacao: E.ligacao, casas: [] };
   }
@@ -759,6 +759,7 @@
     }
     if (chave === "PUT /conta/tarifa-branca") return salvarTarifaBranca(corpo || {});
     if (chave === "GET /conta/sessoes") return [200, { sessoes: [{ id: 1, criada_em: iso(agora() - 1200), ultimo_uso: iso(agora()), rede: "demonstração", navegador: "Este navegador", atual: true }] }];
+    if (chave === "GET /conta/passkeys") return [200, { passkeys: [], maximo: 10 }];
     if (partes[0] === "conta") return NAO_NA_DEMO;
 
     if (chave === "GET /medidores") return [200, listaDeMedidores()];

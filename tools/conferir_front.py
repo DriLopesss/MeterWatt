@@ -97,6 +97,11 @@ def main():
     finally:
         servidor.terminate()
         servidor.wait(10)
+    registro.close()
+    # A CSP do servidor manda as violações para /api/csp, e ele as registra: nenhuma pode aparecer.
+    bloqueios = [linha.strip() for linha in open(registro.name, encoding="utf-8", errors="replace") if "CSP bloqueou" in linha]
+    c.resultados.append(("F63", "Nenhuma violação da CSP (nem dos Trusted Types) durante a conferência", not bloqueios,
+                         " | ".join(bloqueios[:3])))
 
     falhas = [r for r in c.resultados if not r[2]]
     for codigo, descricao, ok, erro in c.resultados:
@@ -354,6 +359,25 @@ def conferir(c, navegador, url, caixa):
     def _():
         assert "sess" in p.inner_text("section[data-rota=seguranca]").lower()
 
+    autenticador = {}
+
+    @c.item("F26", "Segurança: criar uma chave de acesso (passkey) com a digital do aparelho")
+    def _():
+        # Um autenticador virtual do Chromium faz o papel da digital: o fluxo é o de verdade, de ponta a ponta.
+        cdp = p.context.new_cdp_session(p)
+        cdp.send("WebAuthn.enable")
+        cdp.send("WebAuthn.addVirtualAuthenticator", {"options": {
+            "protocol": "ctap2", "transport": "internal", "hasResidentKey": True, "hasUserVerification": True,
+            "isUserVerified": True, "automaticPresenceSimulation": True}})
+        autenticador["cdp"] = cdp
+        p.goto(url + "/#seguranca")
+        visivel(p, "#criar-passkey")
+        p.click("#criar-passkey")
+        p.wait_for_selector("#dialogo-confirmar[open]", timeout=4000)
+        p.fill("#form-confirmar [name=senha]", SENHA)
+        p.click("#confirmar-botao")
+        esperar_texto(p, "#lista-passkeys", "Criada em")
+
     @c.item("F18", "Privacidade: autorizações, baixar meus dados e atividade da conta")
     def _():
         p.goto(url + "/#privacidade")
@@ -388,8 +412,11 @@ def conferir(c, navegador, url, caixa):
         nome = p.locator("#form-ha input").first
         nome.fill("Casa teste")
         p.click("#form-ha button[type=submit]")
+        p.wait_for_selector("#dialogo-confirmar[open]", timeout=4000)     # a senha é pedida de novo
+        p.fill("#form-confirmar [name=senha]", SENHA)
+        p.click("#confirmar-botao")
         p.wait_for_timeout(900)
-        assert "mw_" in p.inner_text("section[data-rota=integracao]") or "chave" in p.inner_text("section[data-rota=integracao]").lower()
+        assert "mwha_" in p.inner_text("#ha-yaml"), "a chave não apareceu depois de confirmar a senha"
 
     @c.item("F21", "Compartilhar a casa: convidar por e-mail")
     def _():
@@ -397,6 +424,9 @@ def conferir(c, navegador, url, caixa):
         p.wait_for_timeout(700)
         p.fill("#form-convidar input[type=email]", "convidado@exemplo.com.br")
         p.click("#form-convidar button[type=submit]")
+        p.wait_for_selector("#dialogo-confirmar[open]", timeout=4000)     # a senha é pedida de novo
+        p.fill("#form-confirmar [name=senha]", SENHA)
+        p.click("#confirmar-botao")
         p.wait_for_timeout(900)
         assert "convidado@exemplo.com.br" in p.inner_text("section[data-rota=compartilhar]")
 
@@ -415,6 +445,19 @@ def conferir(c, navegador, url, caixa):
         p.goto(url + "/#painel")
         p.wait_for_timeout(800)
         assert "#entrar" in p.url, p.url
+
+    @c.item("F27", "Entrar com a chave de acesso, sem digitar a senha")
+    def _():
+        if "cdp" not in autenticador:
+            raise AssertionError("depende do F26")
+        p.goto(url + "/#entrar")
+        visivel(p, "#botao-passkey")
+        p.click("#botao-passkey")
+        p.wait_for_url(re.compile(r"#painel"), timeout=8000)
+        p.goto(url + "/#conta")
+        p.wait_for_timeout(500)
+        p.locator("button, a", has_text=re.compile(r"^\s*Sair\s*$")).first.click()
+        p.wait_for_url(re.compile(r"#entrar"), timeout=8000)
 
     @c.item("F24", "Esqueci a senha: link chega, a tela confere o link e a senha nova funciona")
     def _():

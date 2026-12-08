@@ -11,6 +11,18 @@ O que está no código (`src/meterwatt`) e o que ainda falta para receber client
 - **Senhas vazadas** recusadas no cadastro, na troca e na redefinição (Pwned Passwords, k-anonimato: só os 5 primeiros caracteres do SHA-1 saem, com `Add-Padding`). Se o serviço não responder em 3 s, a senha segue. Ligado em produção (`MW_SENHAS_VAZADAS`).
 - **Navegador novo:** um cookie de segurança reconhece cada navegador (no banco, só o HMAC). Entrar por um navegador em que a conta nunca entrou manda um e-mail "foi você?", com o link para trocar a senha (o que encerra todas as sessões). A primeira entrada da conta não avisa. Com duas etapas, o aviso só sai depois do código.
 
+## Chaves de acesso (passkeys)
+- Entrar sem senha, com a digital, o rosto ou o PIN do aparelho (WebAuthn, `passkeys.py`). O servidor guarda só a **chave pública**: um vazamento do banco não abre nenhuma conta.
+- **À prova de página falsa:** o navegador amarra a chave ao endereço do site e o servidor confere a origem e o hash do `rpId`. Uma página de golpe idêntica não consegue usar a chave (o golpe que derruba senha + código do autenticador não funciona).
+- Exige a verificação da pessoa no aparelho (UV), então vale como duas etapas (inclusive com `MW_EXIGIR_2FA`). A sessão guarda como foi aberta (`senha`, `senha+2fa` ou `passkey`).
+- Desafio aleatório de 256 bits, uso único, 5 minutos, guardado como hash; o de criar não serve para entrar. Assinaturas ES256, EdDSA e RS256 (2048 bits ou mais). Contador de uso que volta para trás (chave copiada) é recusado e avisa a dona.
+- O aparelho guarda um número aleatório por conta, nunca o e-mail. Entrar não pede o e-mail (ninguém descobre se um e-mail tem conta). Pedidos de entrada: 30 a cada 15 minutos por rede.
+- Criar ou apagar uma chave pede a senha de novo (e o código, com duas etapas) e avisa por e-mail. Até 10 por conta.
+- Testado com um autenticador escrito nos testes (assinatura, origem falsa, chave de outro site, sem verificação, contador, repetição, 120 respostas embaralhadas que nunca viram erro 500) e, no navegador de verdade, com o autenticador virtual do Chromium (`tools/conferir_front.py`, F26 e F27).
+
+## Acessos que duram mais que a sessão
+- Criar uma **chave do Home Assistant** e **convidar alguém para ver a casa** pedem a senha de novo (e o código, com duas etapas). Os dois continuam valendo depois de trocar a senha: sem isso, quem roubasse só o cookie da sessão deixava uma porta aberta para depois. A dona recebe e-mail quando uma chave é criada e quando alguém aceita o convite.
+
 ## Verificação em duas etapas
 - TOTP (RFC 6238, 6 dígitos, 30 s, ±1 passo), testado com os vetores da RFC. Código usado não vale de novo.
 - Segredo **cifrado** no banco (Fernet, chave `MW_CHAVE_CRIPTO` fora do banco).
@@ -29,7 +41,11 @@ O que está no código (`src/meterwatt`) e o que ainda falta para receber client
 - **CSRF**: token por sessão, obrigatório no cabeçalho `X-CSRF-Token` em tudo que altera dados; comparação em tempo constante.
 - Pedidos que alteram dados precisam ser JSON e vir da própria origem (`Origin` e `Sec-Fetch-Site`).
 - Corpo máximo de 64 KB. Erros sempre em JSON, sem detalhes internos.
-- Cabeçalhos: CSP só com `'self'` (sem `unsafe-inline`, sem nada de fora: as fontes são servidas pelo próprio servidor), HSTS, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: no-referrer`, `Permissions-Policy`, COOP e CORP.
+- Cabeçalhos: CSP só com `'self'` (sem `unsafe-inline`, sem nada de fora: as fontes são servidas pelo próprio servidor), HSTS, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: no-referrer`, `Permissions-Policy`, COOP, CORP e COEP (`require-corp`), `Origin-Agent-Cluster` e `X-Permitted-Cross-Domain-Policies: none`. Com HTTPS, `upgrade-insecure-requests`.
+- **Trusted Types** (`require-trusted-types-for 'script'`): o navegador recusa texto solto em `innerHTML`, `eval`, `src` de `<script>` e afins. Só a política `meterwatt` do `app.js` cria endereço de script, e só `/sw.js` e `/estatico/demonstracao.js`. Um script injetado não consegue carregar outro.
+- **Relatórios da CSP** em `/api/csp` (os dois formatos): o servidor registra a diretiva, o que foi bloqueado e a página, sem a parte depois do `?`, no máximo 20 por minuto por rede. `tools/conferir_front.py` falha se aparecer algum (F63).
+- `Clear-Site-Data`: sair limpa o cache do navegador; excluir a conta limpa cache e armazenamento.
+- Links com token (confirmar e-mail, redefinir senha, lista de espera, convite da casa): 30 a cada 15 minutos por rede.
 - Limites de tentativas: login 5 por e-mail e 30 por rede a cada 15 min; formulários públicos 10 por hora por rede; senha pedida de novo em ações sensíveis 5 a cada 15 min; cópia dos dados 5 por hora. Guardados no banco (`limites.py`, tabela `tentativas`, chaves como HMAC): valem depois de reiniciar o servidor e entre processos; uma tentativa errada conta mesmo quando a operação é desfeita. Se o banco estiver ocupado, a contagem cai para a memória.
 - `/.well-known/security.txt` (RFC 9116) com o contato de segurança (`MW_EMAIL_SEGURANCA`) e a política em `SECURITY.md`.
 - Recurso de outra conta responde **404**, igual a um que não existe.
@@ -82,7 +98,7 @@ O que está no código (`src/meterwatt`) e o que ainda falta para receber client
 - [x] Limites de tentativa guardados no banco (valem entre processos e depois de reiniciar).
 - [x] Verificar senhas vazadas (Have I Been Pwned, consulta k-anonymity).
 - [x] Alertas de login em aparelho novo.
-- [ ] Entrar com passkey (WebAuthn).
+- [x] Entrar com passkey (WebAuthn).
 - [ ] Firmware assinado e memória cifrada no ESP32 (secure boot e flash encryption: grava fusíveis, sem volta; para a placa de produção).
 - [ ] Cópia automática dos backups para fora do servidor e ensaio de restauração.
 - [ ] Testar em placa: senha própria, TLS e a volta para a conta de pareamento.

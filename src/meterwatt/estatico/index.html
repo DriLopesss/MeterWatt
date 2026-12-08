@@ -166,6 +166,11 @@
         <div class="reenviar" hidden><button type="button" class="link" id="botao-reenviar">Enviar outro link de confirmação</button></div>
         <button class="primario" type="submit">Entrar</button>
       </form>
+      <div class="entrar-passkey" id="entrar-passkey" hidden>
+        <p class="ou"><span>ou</span></p>
+        <button type="button" class="secundario" id="botao-passkey">Entrar com chave de acesso</button>
+        <p class="erro" role="alert" id="erro-passkey"></p>
+      </div>
       <p class="rodape-form"><a href="#esqueci">Esqueci a senha</a></p>
       <p class="rodape-form">Ainda não tem conta? <a href="#cadastro">Criar conta</a></p>
       <div class="convite-demo">
@@ -660,6 +665,14 @@
     <!-- ----------------------------------------------- segurança -->
     <section data-rota="seguranca" hidden>
       <h1>Segurança</h1>
+
+      <article class="bloco">
+        <h2>Chaves de acesso</h2>
+        <p class="texto">Entre sem senha, com a digital, o rosto ou o PIN do aparelho. A chave fica no aparelho (ou no gerenciador de senhas dele), só funciona no endereço do MeterWatt, então uma página falsa não consegue usá-la, e já vale como verificação em duas etapas.</p>
+        <ul class="lista-sessoes" id="lista-passkeys"></ul>
+        <p class="dica" id="passkey-indisponivel" hidden>Este navegador não cria chaves de acesso nesta página: elas precisam de um endereço com HTTPS (ou de abrir o site por localhost).</p>
+        <div><button type="button" class="primario" id="criar-passkey">Criar chave de acesso</button></div>
+      </article>
 
       <article class="bloco">
         <h2>Verificação em duas etapas</h2>

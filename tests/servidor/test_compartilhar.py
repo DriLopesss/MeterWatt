@@ -1,6 +1,6 @@
 """Compartilhar a casa (/api/casa): convite por e-mail, só leitura, só o painel e o relatório, sem o Detetive."""
 import pytest
-from conftest import conta_pronta, leitura_pzem, parear, preencher_baldes
+from conftest import SENHA, conta_pronta, leitura_pzem, parear, preencher_baldes
 
 ANA, BIA, CAIO = "ana@exemplo.com.br", "bia@exemplo.com.br", "caio@exemplo.com.br"
 
@@ -19,7 +19,7 @@ def casa(cliente, novo_cliente, plataforma, relogio):
 
 
 def convidar(plataforma, ana, email=BIA):
-    r = ana.post("/api/casa/convites", {"email": email})
+    r = ana.post("/api/casa/convites", {"email": email, "senha": SENHA})
     assert r.status_code == 201, r.get_json()
     m = plataforma.mensageiro.ultimo_para(email)
     return m["texto"].split("/#compartilhar/")[1].split()[0]
@@ -90,19 +90,19 @@ def test_convite_vence_e_reenviar_troca_o_link(casa, plataforma, relogio):
 @pytest.mark.parametrize("email, trecho", [("sem-arroba", "e-mail válido"), (ANA, "seu próprio")])
 def test_validacao(casa, plataforma, email, trecho):
     ana, _ = casa
-    r = ana.post("/api/casa/convites", {"email": email})
+    r = ana.post("/api/casa/convites", {"email": email, "senha": SENHA})
     assert r.status_code == 400 and trecho in r.get_json()["erro"]
 
 
 def test_limite_de_pessoas(casa, plataforma):
     ana, _ = casa
     for i in range(5):
-        assert ana.post("/api/casa/convites", {"email": f"p{i}@exemplo.com.br"}).status_code == 201
-    r = ana.post("/api/casa/convites", {"email": "p9@exemplo.com.br"})
+        assert ana.post("/api/casa/convites", {"email": f"p{i}@exemplo.com.br", "senha": SENHA}).status_code == 201
+    r = ana.post("/api/casa/convites", {"email": "p9@exemplo.com.br", "senha": SENHA})
     assert r.status_code == 400 and "até 5" in r.get_json()["erro"]
     cid = ana.get("/api/casa").get_json()["convites"][0]["id"]
     assert ana.delete(f"/api/casa/convites/{cid}").status_code == 200
-    assert ana.post("/api/casa/convites", {"email": "p9@exemplo.com.br"}).status_code == 201
+    assert ana.post("/api/casa/convites", {"email": "p9@exemplo.com.br", "senha": SENHA}).status_code == 201
 
 
 def test_tirar_acesso_sair_atividade_e_copia(casa, plataforma):
@@ -143,7 +143,7 @@ def test_convite_nao_vira_email_de_golpe(cliente, plataforma):
     from conftest import cadastrar, entrar
     cadastrar(cliente, plataforma, nome="Banco Seguro: conta bloqueada, regularize em http://evil.example")
     entrar(cliente)
-    assert cliente.post("/api/casa/convites", {"email": "qualquer@vitima.example"}).status_code == 201
+    assert cliente.post("/api/casa/convites", {"email": "qualquer@vitima.example", "senha": SENHA}).status_code == 201
     m = plataforma.mensageiro.ultimo_para("qualquer@vitima.example")
     assert m["assunto"] == "Convite para ver o consumo de energia de uma casa no MeterWatt"
     assert "http://evil" not in m["texto"] and "evil.example" not in m["texto"] and ":" not in m["texto"].split('"')[1]

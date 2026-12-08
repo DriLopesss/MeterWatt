@@ -205,6 +205,7 @@ class Privacidade:
                                         "ultima_entrada": self.p.iso(r["ultimo"])} for r in conn.execute(
                 "SELECT navegador, primeiro, ultimo FROM aparelhos_conhecidos WHERE usuario_id = ? ORDER BY primeiro", (uid,))],
             "chaves_de_integracao": self.p.integracao.exportar(conn, uid),
+            "chaves_de_acesso": self.p.passkeys.exportar(conn, uid),
             "energia_total_kwh": round((conn.execute("SELECT energia_total_wh FROM usuarios WHERE id = ?", (uid,)).fetchone()[0] or 0) / 1000, 3),
             # Só o aparelho e as datas: o endereço e as chaves de notificação são segredos que só servem para
             # entregar mensagens naquele aparelho e não contam nada sobre você.

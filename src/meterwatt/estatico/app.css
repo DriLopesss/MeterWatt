@@ -101,6 +101,10 @@ legend{font:600 .92rem var(--f-texto);color:var(--suave);margin-bottom:10px;padd
 .cartao-publico form{display:grid;gap:16px}
 .cartao-publico .primario[type=submit]{width:100%;min-height:50px;margin-top:4px}
 .rodape-form{color:var(--suave);font-size:.92rem;text-align:center}
+.entrar-passkey{display:grid;gap:10px;margin:14px 0 4px}
+.entrar-passkey .ou{display:flex;align-items:center;gap:12px;color:var(--suave);font-size:.85rem;margin:0}
+.entrar-passkey .ou::before,.entrar-passkey .ou::after{content:"";flex:1;height:1px;background:var(--linha)}
+.entrar-passkey .erro:empty{display:none}
 .aviso-teste{font-size:.82rem;color:var(--ambar);border:1px dashed rgba(255,176,32,.45);border-radius:10px;padding:8px 12px;margin-bottom:18px}
 .forca{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-top:-6px}
 .forca i{height:4px;border-radius:2px;background:var(--linha);transition:background-color .3s}

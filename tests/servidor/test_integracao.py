@@ -19,7 +19,7 @@ def test_chave_le_o_estado_e_o_total_so_cresce(cliente, plataforma, relogio):
     conta_pronta(cliente, plataforma)
     mid = parear(cliente, plataforma, "mw-casa01")
     cliente.put("/api/conta/preferencias", {"tarifa_kwh": 1.0, "meta_mensal_reais": None})
-    r = cliente.post("/api/integracao", {"nome": "Home Assistant da sala"})
+    r = cliente.post("/api/integracao", {"nome": "Home Assistant da sala", "senha": SENHA})
     assert r.status_code == 201
     chave = r.get_json()["chave"]
     assert chave.startswith("mwha_") and r.get_json()["chaves"][0]["nome"] == "Home Assistant da sala"
@@ -55,7 +55,7 @@ def test_circuito_nao_soma_no_total(cliente, plataforma, relogio):
     relogio.avancar(1200)                     # 100 Wh a 300 W: 20 minutos
     for mid in (casa, cozinha):
         plataforma.medidores.processar_mqtt(f"meterwatt/{mid}/telemetria", leitura_pzem(300, 1100))
-    chave = cliente.post("/api/integracao", {"nome": "HA"}).get_json()["chave"]
+    chave = cliente.post("/api/integracao", {"nome": "HA", "senha": SENHA}).get_json()["chave"]
     e = estado(cliente.http.application.test_client(), chave).get_json()
     assert e["energia_total_kwh"] == 0.1 and e["potencia_w"] == 300 and e["medidores"] == 1
 
@@ -67,9 +67,9 @@ def test_chave_errada_cancelada_e_limites(cliente, plataforma):
         r = ha.get("/api/integracao/estado", headers={"Authorization": cab} if cab else {})
         assert r.status_code == 401 and r.get_json()["codigo"] == "chave_invalida"
     for nome in ("", " ", "x" * 41, None):
-        assert cliente.post("/api/integracao", {"nome": nome}).status_code == 400
-    chaves = [cliente.post("/api/integracao", {"nome": f"HA {i}"}).get_json() for i in range(3)]
-    assert cliente.post("/api/integracao", {"nome": "HA 4"}).status_code == 400
+        assert cliente.post("/api/integracao", {"nome": nome, "senha": SENHA}).status_code == 400
+    chaves = [cliente.post("/api/integracao", {"nome": f"HA {i}", "senha": SENHA}).get_json() for i in range(3)]
+    assert cliente.post("/api/integracao", {"nome": "HA 4", "senha": SENHA}).status_code == 400
     assert estado(ha, chaves[0]["chave"]).status_code == 200
     assert cliente.delete(f"/api/integracao/{chaves[0]['id']}").status_code == 200
     assert estado(ha, chaves[0]["chave"]).status_code == 401
@@ -86,7 +86,7 @@ def test_apagar_consumo_zera_o_total(cliente, plataforma, relogio):
     plataforma.medidores.processar_mqtt(f"meterwatt/{mid}/telemetria", leitura_pzem(600, 10_000))
     relogio.avancar(600)                      # 100 Wh a 600 W: 10 minutos
     plataforma.medidores.processar_mqtt(f"meterwatt/{mid}/telemetria", leitura_pzem(600, 10_100))
-    chave = cliente.post("/api/integracao", {"nome": "HA"}).get_json()["chave"]
+    chave = cliente.post("/api/integracao", {"nome": "HA", "senha": SENHA}).get_json()["chave"]
     ha = cliente.http.application.test_client()
     assert cliente.post("/api/privacidade/apagar-consumo", {"senha": SENHA}).status_code == 200
     assert estado(ha, chave).get_json()["energia_total_kwh"] == 0

@@ -77,10 +77,15 @@ class Compartilhar:
     def convidar(self, sessao, dados, ip=None):
         conn = self.p.db()
         uid = sessao["usuario_id"]
-        email = _email((dados or {}).get("email"))
+        dados = dados or {}
+        email = _email(dados.get("email"))
         agora = self.p.agora()
         if email == sessao["email"].lower():
             raise ErroDeNegocio("Esse é o seu próprio e-mail.", 400)
+        # O acesso dado continua depois de trocar a senha: pede a senha (e o código, com duas etapas), para quem
+        # roubou só a sessão não se convidar a ver a casa para sempre.
+        with conn:
+            self.p.privacidade._confirmar_identidade(conn, uid, dados.get("senha"), dados.get("codigo"))
         ocupados = conn.execute("SELECT (SELECT COUNT(*) FROM acessos_casa WHERE dono_id = ?) + "
                                 "(SELECT COUNT(*) FROM convites_casa WHERE dono_id = ? AND expira_em >= ?)", (uid, uid, agora)).fetchone()[0]
         if ocupados >= MAXIMO_PESSOAS:
@@ -141,13 +146,17 @@ class Compartilhar:
             raise ErroDeNegocio("Esse convite foi para outro e-mail. Entre com a conta do e-mail que recebeu o convite.", 403, "outro_email")
         if c["dono_id"] == uid:
             raise ErroDeNegocio("Esse convite é da sua própria casa.", 400)
-        dono = conn.execute("SELECT nome FROM usuarios WHERE id = ?", (c["dono_id"],)).fetchone()
+        dono = conn.execute("SELECT nome, email FROM usuarios WHERE id = ?", (c["dono_id"],)).fetchone()
         with conn:
             conn.execute("INSERT OR IGNORE INTO acessos_casa (dono_id, convidado_id, criado_em) VALUES (?, ?, ?)",
                          (c["dono_id"], uid, self.p.agora()))
             conn.execute("DELETE FROM convites_casa WHERE id = ?", (c["id"],))
             self.p.auditar(conn, uid, "casa_aceita", dono["nome"], ip)
             self.p.auditar(conn, c["dono_id"], "casa_compartilhada", sessao["nome"], None)
+        self.p.enviar_email(dono["email"], "Alguém aceitou o convite para ver a sua casa", (
+            f"Olá, {dono['nome']}.\n\nA conta {sessao['email']} aceitou o convite e agora vê o painel de consumo da sua casa "
+            "no MeterWatt (só vê; não muda nada).\n\nSe você não mandou esse convite, tire o acesso em Conta > Compartilhar a "
+            "casa e troque a senha.\n\nEquipe MeterWatt\n"))
         return {"dono_id": c["dono_id"], "nome": dono["nome"]}
 
     def sair(self, sessao, dono_id, ip=None):

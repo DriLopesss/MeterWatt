@@ -41,9 +41,14 @@ class Integracao:
                 "maximo": MAXIMO_CHAVES}
 
     def criar(self, sessao, dados, ip=None):
-        nome = _nome((dados or {}).get("nome"))
+        dados = dados or {}
+        nome = _nome(dados.get("nome"))
         conn = self.p.db()
         uid = sessao["usuario_id"]
+        # A chave continua valendo depois de trocar a senha e de encerrar as sessões. Por isso pede a senha (e o
+        # código, com duas etapas): quem roubou só a sessão não deixa uma porta aberta para depois.
+        with conn:
+            u = self.p.privacidade._confirmar_identidade(conn, uid, dados.get("senha"), dados.get("codigo"))
         if not self.p.consentimento(conn, uid, "consumo"):
             raise ErroDeNegocio("Para ligar uma integração, autorize o tratamento dos dados de consumo em Privacidade.", 403, "sem_autorizacao")
         if conn.execute("SELECT COUNT(*) FROM chaves_integracao WHERE usuario_id = ?", (uid,)).fetchone()[0] >= MAXIMO_CHAVES:
@@ -53,6 +58,10 @@ class Integracao:
             nova = conn.execute("INSERT INTO chaves_integracao (usuario_id, nome, chave_hash, criada_em) VALUES (?, ?, ?, ?)",
                                 (uid, nome, hash_token(chave), self.p.agora())).lastrowid
             self.p.auditar(conn, uid, "integracao_criada", nome, ip)
+        self.p.enviar_email(u["email"], "Chave de integração criada na sua conta", (
+            f"Olá, {u['nome']}.\n\nUma chave de integração (Home Assistant) chamada \"{nome}\" foi criada na sua conta do "
+            "MeterWatt. Quem tem essa chave vê o consumo da casa.\n\nSe não foi você, cancele a chave em Conta > Home "
+            "Assistant e troque a senha.\n\nEquipe MeterWatt\n"))
         return {"id": nova, "nome": nome, "chave": chave, **self.listar(sessao)}
 
     def cancelar(self, sessao, cid, ip=None):
