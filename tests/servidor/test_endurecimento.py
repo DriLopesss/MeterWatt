@@ -99,3 +99,26 @@ def test_limite_nos_links_com_token(novo_cliente):
     r = c.post("/api/conta/redefinir/conferir", {"token": "x" * 43})
     assert r.status_code == 429 and r.get_json()["codigo"] == "muitas_tentativas"
     assert c.post("/api/espera/sair", {"token": "x" * 43}).status_code == 429
+
+
+def test_dns_rebinding_recusado(app, ambiente, relogio):
+    http = app.test_client()
+    for host in ("evil.example", "localhost.evil.example", "meterwatt.example.evil", "evil.example:8000", "", "[::1"):
+        r = http.get("/api/publico/saude", headers={"Host": host})
+        assert r.status_code in (400, 421), (host, r.status_code)
+    for host in ("localhost", "localhost:8000", "LOCALHOST:8000", "127.0.0.1:8000", "192.168.0.10:8000", "[::1]:8000",
+                 "localhost.", "app.localhost:8000"):
+        assert http.get("/api/publico/saude", headers={"Host": host}).status_code == 200, host
+
+
+def test_nome_do_site_e_extras(ambiente, relogio):
+    from meterwatt import config
+    from meterwatt.mensageiro import MensageiroMemoria
+    from meterwatt.plataforma import Plataforma
+    from meterwatt.web import criar_app
+    p = Plataforma(config.carregar({**ambiente, "MW_URL_PUBLICA": "http://painel.exemplo.com.br",
+                                    "MW_HOSTS_PERMITIDOS": "meupc.local, Outro.Exemplo"}), MensageiroMemoria(), relogio=relogio)
+    http = criar_app(p).test_client()
+    for host, status in (("painel.exemplo.com.br", 200), ("meupc.local:8000", 200), ("outro.exemplo", 200), ("exemplo.com.br", 421)):
+        assert http.get("/api/publico/saude", headers={"Host": host}).status_code == status, host
+    p.fechar_conexao_da_thread()

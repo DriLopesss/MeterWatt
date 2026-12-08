@@ -34,7 +34,7 @@ O que está no código (`src/meterwatt`) e o que ainda falta para receber client
 ## Sessões
 - Token aleatório de 256 bits num cookie `HttpOnly`, `SameSite=Strict`, `Secure` e com prefixo `__Host-` em produção. No banco fica só o SHA-256 do token.
 - Token novo ao concluir a entrada (contra fixação de sessão). Expira com 24 h sem uso e, no máximo, em 14 dias.
-- A pessoa vê onde a conta está aberta (tipo de navegador e rede /24) e encerra qualquer sessão.
+- A pessoa vê onde a conta está aberta (tipo de navegador, rede /24 e como entrou: senha, senha e código, ou chave de acesso) e encerra qualquer sessão.
 - Trocar senha ou ativar 2FA encerra as outras sessões (e as notificações nos outros aparelhos) e avisa por e-mail.
 
 ## Pedidos
@@ -46,6 +46,8 @@ O que está no código (`src/meterwatt`) e o que ainda falta para receber client
 - **Relatórios da CSP** em `/api/csp` (os dois formatos): o servidor registra a diretiva, o que foi bloqueado e a página, sem a parte depois do `?`, no máximo 20 por minuto por rede. `tools/conferir_front.py` falha se aparecer algum (F63).
 - `Clear-Site-Data`: sair limpa o cache do navegador; excluir a conta limpa cache e armazenamento.
 - Links com token (confirmar e-mail, redefinir senha, lista de espera, convite da casa): 30 a cada 15 minutos por rede.
+- **DNS rebinding:** o cabeçalho `Host` só pode ser o nome da `MW_URL_PUBLICA`, `localhost` ou um endereço IP (outros nomes: `MW_HOSTS_PERMITIDOS`, separados por vírgula). Sem isso, um site de fora podia fazer o próprio nome apontar para o servidor da bancada, na rede de casa, e ler as respostas. Os outros recebem 421.
+- **Varredura** (`tests/servidor/test_varredura.py`): toda rota da API recebe valores estranhos no caminho, na busca, no corpo e nos cabeçalhos, com e sem sessão, e nenhuma pode responder 500. Ela achou dois erros 500 em 08/12/2026 (corrigidos): um código de duas etapas com "²" ou "١" e o cabeçalho de casa compartilhada com "²".
 - Limites de tentativas: login 5 por e-mail e 30 por rede a cada 15 min; formulários públicos 10 por hora por rede; senha pedida de novo em ações sensíveis 5 a cada 15 min; cópia dos dados 5 por hora. Guardados no banco (`limites.py`, tabela `tentativas`, chaves como HMAC): valem depois de reiniciar o servidor e entre processos; uma tentativa errada conta mesmo quando a operação é desfeita. Se o banco estiver ocupado, a contagem cai para a memória.
 - `/.well-known/security.txt` (RFC 9116) com o contato de segurança (`MW_EMAIL_SEGURANCA`) e a política em `SECURITY.md`.
 - Recurso de outra conta responde **404**, igual a um que não existe.

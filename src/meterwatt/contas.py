@@ -390,10 +390,11 @@ class Contas:
 
     def listar_sessoes(self, sessao):
         conn = self.p.db()
-        linhas = conn.execute("SELECT id, criada_em, ultimo_uso, ip_resumido, navegador FROM sessoes "
+        linhas = conn.execute("SELECT id, criada_em, ultimo_uso, ip_resumido, navegador, metodo FROM sessoes "
                               "WHERE usuario_id = ? AND etapa = 'completa' ORDER BY ultimo_uso DESC", (sessao["usuario_id"],))
         return [{"id": l["id"], "criada_em": self.p.iso(l["criada_em"]), "ultimo_uso": self.p.iso(l["ultimo_uso"]),
-                 "rede": l["ip_resumido"], "navegador": l["navegador"], "atual": l["id"] == sessao["sessao_id"]} for l in linhas]
+                 "rede": l["ip_resumido"], "navegador": l["navegador"], "metodo": l["metodo"] or "senha",
+                 "atual": l["id"] == sessao["sessao_id"]} for l in linhas]
 
     def encerrar_sessao(self, sessao, sessao_id, ip=None):
         if not isinstance(sessao_id, int) or sessao_id == sessao["sessao_id"]:

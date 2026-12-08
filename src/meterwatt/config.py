@@ -88,6 +88,8 @@ class Config:
     # app na Play Store (Trusted Web Activity): pacote e impressões SHA-256 da chave que assina o app
     android_pacote: str | None = None
     android_sha256: tuple = ()
+    # nomes de site aceitos no cabeçalho Host, além do da MW_URL_PUBLICA, de localhost e de endereços IP (contra DNS rebinding)
+    hosts_permitidos: tuple = ()
 
     @property
     def producao(self):
@@ -265,6 +267,7 @@ def carregar(env=None):
         pasta_instancia=pasta,
         arquivo_banco=env.get("MW_BANCO", os.path.join(pasta, "meterwatt.sqlite3")),
         url_publica=url,
+        hosts_permitidos=tuple(h.strip().lower().rstrip(".") for h in env.get("MW_HOSTS_PERMITIDOS", "").split(",") if h.strip()),
         http_host=env.get("MW_HTTP_HOST", "127.0.0.1"),
         http_porta=porta,
         cookie_seguro=cookie_seguro,

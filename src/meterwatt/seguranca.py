@@ -175,7 +175,7 @@ def confere_totp(segredo_b32, codigo, instante, ultimo_passo=0, janela=1):
     """
     if not isinstance(codigo, str):
         return None
-    codigo = "".join(c for c in codigo if c.isdigit())
+    codigo = "".join(c for c in codigo if c in "0123456789")    # isdigit() aceita "²" e "١", que quebram a comparação
     if len(codigo) != DIGITOS_TOTP:
         return None
     atual = int(instante // PERIODO_TOTP)

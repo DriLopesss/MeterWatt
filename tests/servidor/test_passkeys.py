@@ -119,6 +119,8 @@ def test_cria_chave_e_entra_sem_senha(cliente, novo_cliente, plataforma):
     assert r.status_code == 200 and r.get_json()["etapa"] == "completa", r.get_json()
     eu = outro.get("/api/conta/eu").get_json()
     assert eu["email"] == "ana@exemplo.com.br" and eu["entrou_com"] == "passkey" and eu["passkeys"] == 1
+    metodos = {x["atual"]: x["metodo"] for x in outro.get("/api/conta/sessoes").get_json()["sessoes"]}
+    assert metodos == {True: "passkey", False: "senha"}          # a Ana vê como cada sessão foi aberta
     assert "mw_sessao" in r.headers.get("Set-Cookie", "")
 
 

@@ -11,12 +11,14 @@ Defesas de cada pedido:
 """
 import functools
 import hmac
+import ipaddress
 import json
 import logging
 import mimetypes
 import os
 import re
 from datetime import datetime, timezone
+from urllib.parse import urlparse
 
 from flask import Flask, Response, g, jsonify, request, send_from_directory
 from werkzeug.exceptions import HTTPException
@@ -158,13 +160,40 @@ def criar_app(plataforma):
                     # Vendo a casa que alguém compartilhou: só leitura e só o painel e o relatório.
                     if request.method != "GET" or not any(re.fullmatch(r, request.path) for r in ROTAS_COMPARTILHADAS):
                         raise ErroDeNegocio("Na casa compartilhada, dá só para ver o painel e o relatório.", 403, "so_leitura")
-                    sessao = plataforma.compartilhar.sessao_da_casa(sessao, int(casa) if casa.isdigit() else None)
+                    sessao = plataforma.compartilhar.sessao_da_casa(sessao, int(casa) if re.fullmatch(r"[0-9]{1,12}", casa) else None)
                 g.sessao = sessao
                 return funcao(*args, **kwargs)
             return envolvida
         return decorador
 
     # ------------------------------------------------------------ filtros de todo pedido
+
+    # Contra DNS rebinding: um site de fora faz o próprio nome apontar para este servidor (o da bancada, na rede de
+    # casa) e lê as respostas como se fosse daqui. O navegador manda o nome dele no Host: só aceitamos o nome do
+    # MeterWatt, localhost e endereços IP (um IP não tem como ser "religado" para outro dono).
+    nomes_aceitos = {urlparse(cfg.url_publica).hostname, "localhost", *cfg.hosts_permitidos}
+
+    def host_aceito(host):
+        nome = (host or "").strip().lower()
+        if nome.startswith("["):
+            nome = nome[1:nome.find("]")] if "]" in nome else ""
+        elif nome.count(":") == 1:
+            nome = nome.split(":", 1)[0]
+        nome = nome.rstrip(".")
+        if nome in nomes_aceitos or nome.endswith(".localhost"):
+            return True
+        try:
+            ipaddress.ip_address(nome)
+            return True
+        except ValueError:
+            return False
+
+    @app.before_request
+    def conferir_host():
+        if not host_aceito(request.host):
+            log.warning("Pedido recusado: Host desconhecido %r", (request.host or "")[:80])
+            return Response("Endereço desconhecido para este servidor.", status=421, mimetype="text/plain")
+        return None
 
     @app.before_request
     def conferir_origem():
@@ -702,7 +731,7 @@ def criar_app(plataforma):
     @exige_sessao()
     def qualidade():
         dias = request.args.get("dias", "30")
-        return ok(plataforma.qualidade.resumo(g.sessao, int(dias) if dias.isdigit() else 30))
+        return ok(plataforma.qualidade.resumo(g.sessao, int(dias) if re.fullmatch(r"[0-9]{1,4}", dias) else 30))
 
     @app.get("/api/relatorios")
     @exige_sessao()

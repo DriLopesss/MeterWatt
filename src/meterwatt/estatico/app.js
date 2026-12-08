@@ -1411,12 +1411,14 @@ async function iniciarDoisFatores() {
   campo.focus();
 }
 
+const COMO_ENTROU = { senha: "Entrou com a senha", "senha+2fa": "Entrou com a senha e o código", passkey: "Entrou com chave de acesso" };
+
 async function desenharSessoes() {
   const r = await api("GET", "/api/conta/sessoes");
   $("#encerrar-outras").hidden = r.sessoes.length < 2;
   $("#lista-sessoes").replaceChildren(...r.sessoes.map((s) => el("li", {},
     el("div", { class: "info" }, el("strong", {}, s.navegador || "Navegador desconhecido"),
-      el("small", {}, `Rede ${s.rede || "desconhecida"} | aberta em ${fmt.quando(s.criada_em)} | último uso ${fmt.relativo(s.ultimo_uso)}`)),
+      el("small", {}, `${COMO_ENTROU[s.metodo] || COMO_ENTROU.senha} | rede ${s.rede || "desconhecida"} | aberta em ${fmt.quando(s.criada_em)} | último uso ${fmt.relativo(s.ultimo_uso)}`)),
     s.atual ? el("span", { class: "atual" }, "Este aparelho")
       : el("button", { class: "discreto perigo", type: "button", onclick: async () => {
         try { await api("DELETE", `/api/conta/sessoes/${s.id}`); avisar("Sessão encerrada."); await desenharSessoes(); } catch (e) { avisar(e.message, true); }
@@ -1452,7 +1454,8 @@ const NOMES_RETENCAO = {
   conta_nao_confirmada_dias: ["Conta que nunca confirmou o e-mail", "dias"],
   backup_copias: ["O que você apaga sai das cópias de segurança em até", "dias"],
 };
-const EVENTOS_DE_ALERTA = new Set(["login_falhou", "login_2fa_falhou", "cadastro_repetido", "pareamento_recusado", "login_codigo_backup"]);
+const EVENTOS_DE_ALERTA = new Set(["login_falhou", "login_2fa_falhou", "cadastro_repetido", "pareamento_recusado", "login_codigo_backup",
+  "login_2fa_bloqueado", "login_passkey_falhou", "passkey_suspeita"]);
 
 async function telaPrivacidade() {
   const [p, a] = await Promise.all([api("GET", "/api/privacidade"), api("GET", "/api/privacidade/atividade")]);
