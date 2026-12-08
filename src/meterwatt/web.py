@@ -192,6 +192,7 @@ def criar_app(plataforma):
     def conferir_host():
         if not host_aceito(request.host):
             log.warning("Pedido recusado: Host desconhecido %r", (request.host or "")[:80])
+            plataforma.vigia.notar("host")
             return Response("Endereço desconhecido para este servidor.", status=421, mimetype="text/plain")
         return None
 
@@ -329,6 +330,7 @@ def criar_app(plataforma):
         if relatorios_csp[chave] <= RELATORIOS_CSP_POR_MINUTO:
             for r in _ler_relatorios_csp(request.get_data(cache=False)[:16 * 1024]):
                 log.warning("CSP bloqueou: %s", r)
+                plataforma.vigia.notar("csp")
         return Response(status=204)
 
     # ------------------------------------------------------------ público

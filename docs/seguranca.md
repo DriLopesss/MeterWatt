@@ -54,6 +54,10 @@ O que está no código (`src/meterwatt`) e o que ainda falta para receber client
 - No navegador, nada de `innerHTML` com dado do servidor.
 - E-mail que vai para um endereço digitado por outra pessoa (convite da casa): assunto fixo, e o nome da conta só com letras, espaços, apóstrofo e hífen (sem isso, o nome virava um e-mail de golpe com o remetente do MeterWatt).
 
+## Vigia (avisos para quem opera o servidor)
+- `vigia.py` soma acontecimentos suspeitos de **todas as contas** e manda e-mail para `MW_EMAIL_SEGURANCA` quando passam do normal: 100 senhas erradas em 15 minutos (robô testando senhas vazadas, que erra pouco em cada conta), 3 contas com as duas etapas bloqueadas em 1 hora, 10 assinaturas de chave de acesso erradas em 1 hora, qualquer chave de acesso copiada, 20 pareamentos recusados em 1 hora, 50 bloqueios da CSP ou 200 pedidos com `Host` desconhecido em 15 minutos.
+- No máximo um e-mail por tipo a cada 6 horas, sem e-mail, nome ou endereço de ninguém. Sem `MW_EMAIL_SEGURANCA`, só o registro do servidor. O envio não segura o pedido.
+
 ## Medidores e MQTT
 - Pareamento por código de 8 caracteres (31 símbolos, ~10¹² combinações), 15 minutos, no máximo 3 ativos por conta, guardado como HMAC. 10 códigos errados por aparelho em 15 min bloqueiam aquele aparelho, e 60 por minuto somando todos os aparelhos param os pedidos de todo mundo por um minuto (a conta de provisão pode publicar em nome de qualquer id).
 - Medidor que já é de outra conta não é transferido. Um aparelho que já foi visto só é pareado de novo com o mesmo segredo (é ele mesmo), mesmo depois de removido de uma conta (`medidores_conhecidos`).

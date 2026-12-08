@@ -63,6 +63,7 @@ class Plataforma:
         from .qualidade import Qualidade
         from .integracao import Integracao
         from .passkeys import Passkeys
+        from .vigia import Vigia
         from .vazadas import SenhasVazadas
         from .medidores import Medidores
         from .notificacoes import Notificacoes
@@ -84,6 +85,7 @@ class Plataforma:
         self.qualidade = Qualidade(self)
         self.integracao = Integracao(self)
         self.passkeys = Passkeys(self)
+        self.vigia = Vigia(self)
         self.notificacoes = Notificacoes(self)
         self.vazadas = SenhasVazadas(cfg.senhas_vazadas)
 
@@ -136,7 +138,13 @@ class Plataforma:
             conn.close()
             self._local.conn = None
 
+    # Acontecimentos que o vigia soma entre todas as contas (vigia.py). "login_falhou" é contado em contas.entrar,
+    # que também vê as senhas erradas de e-mails sem conta.
+    VIGIADOS = {"login_2fa_bloqueado", "login_passkey_falhou", "passkey_suspeita", "pareamento_recusado"}
+
     def auditar(self, conn, usuario_id, evento, detalhe=None, ip=None):
+        if evento in self.VIGIADOS:
+            self.vigia.notar(evento)
         dados = (self.agora(), usuario_id, evento, detalhe, resumir_ip(ip) if ip else None)
         sql = "INSERT INTO auditoria (instante, usuario_id, evento, detalhe, ip_resumido) VALUES (?, ?, ?, ?, ?)"
         if conn.in_transaction:

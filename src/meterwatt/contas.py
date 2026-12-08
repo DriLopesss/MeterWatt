@@ -268,6 +268,7 @@ class Contas:
         u = self._por_email(conn, email) if email else None
 
         def falhou():
+            self.p.vigia.notar("login_falhou")
             self.p.limite_login_email.registrar(chave_email, agora)
             self.p.limite_login_ip.registrar(chave_ip, agora)
             raise ErroDeNegocio(ERRO_LOGIN, 401, "login_invalido")
