@@ -66,7 +66,9 @@ case "${ID}:${VERSION_ID}" in
   *) falha "Feito para Ubuntu 22.04/24.04 ou Debian 12 (este é ${PRETTY_NAME:-desconhecido})." ;;
 esac
 [[ "$USUARIO" =~ ^[a-z][a-z0-9-]{1,30}$ ]] || falha "Nome de usuário inválido: $USUARIO"
-[[ "$PORTA_SSH" =~ ^[0-9]{1,5}$ ]] && [ "$PORTA_SSH" -ge 1 ] && [ "$PORTA_SSH" -le 65535 ] || falha "Porta SSH inválida."
+if ! [[ "$PORTA_SSH" =~ ^[0-9]{1,5}$ ]] || [ "$PORTA_SSH" -lt 1 ] || [ "$PORTA_SSH" -gt 65535 ]; then
+  falha "Porta SSH inválida."
+fi
 if [ -n "$CHAVE_SSH" ]; then
   [[ "$CHAVE_SSH" =~ ^(ssh-ed25519|ecdsa-sha2-nistp(256|384|521)|ssh-rsa|sk-ssh-ed25519@openssh.com|sk-ecdsa-sha2-nistp256@openssh.com)\ [A-Za-z0-9+/=]{40,}(\ .*)?$ ]] \
     || falha "A chave SSH não parece uma chave pública (começa com ssh-ed25519 AAAA...)."
