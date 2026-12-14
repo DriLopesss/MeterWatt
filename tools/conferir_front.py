@@ -66,6 +66,7 @@ class Conferencia:
                 self.resultados.append((codigo, descricao, True, ""))
             except Exception as e:     # noqa: BLE001 - o relatório mostra qualquer falha
                 self.resultados.append((codigo, descricao, False, (str(e) or repr(e)).splitlines()[0][:220] + self.contexto()))
+            print(f"  ... {codigo} {'ok' if self.resultados[-1][2] else 'FALHA'}", flush=True)   # se o tempo acabar, fica o que deu
             return funcao
         return decorador
 
@@ -170,6 +171,8 @@ def nova_pagina(c, navegador, **opcoes):
     if navegador.browser_type.name == "firefox":
         opcoes.pop("is_mobile", None)          # o Firefox do Playwright não emula celular; o toque e a tela continuam
     contexto = navegador.new_context(**opcoes)
+    if navegador.browser_type.name != "chromium":
+        contexto.set_default_timeout(12000)    # uma página quebrada não segura cada item seguinte por 30 s
     # O container do teste tem poucos núcleos e o app desligaria os efeitos pesados ("aparelho fraco"):
     # finge um computador comum, para conferir os efeitos também.
     contexto.add_init_script("Object.defineProperty(navigator, 'hardwareConcurrency', { get: () => 8 })")
