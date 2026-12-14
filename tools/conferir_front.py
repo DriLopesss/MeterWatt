@@ -424,8 +424,10 @@ def conferir(c, navegador, url, caixa, tornar_admin=lambda email: None):
         p.wait_for_timeout(700)
         botao = p.locator("section[data-rota=seguranca] button", has_text=re.compile("Ativar|duas etapas", re.I)).first
         botao.click()
-        p.wait_for_timeout(700)
-        assert p.locator("section[data-rota=seguranca] svg, section[data-rota=seguranca] img").count(), "sem QR"
+        try:                                  # o QR vem depois da resposta do servidor: espera por ele, não um tempo fixo
+            p.wait_for_selector("section[data-rota=seguranca] svg, section[data-rota=seguranca] img", state="attached", timeout=10000)
+        except Exception:                     # noqa: BLE001
+            raise AssertionError("sem QR") from None
 
     @c.item("F17", "Segurança: lista de sessões abertas aparece")
     def _():

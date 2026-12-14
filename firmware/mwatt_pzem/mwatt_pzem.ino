@@ -338,12 +338,11 @@ bool atualizacaoPossivel() {
   return TEM_CHAVE_FIRMWARE && cfg.porta == 8883 && credencial::usarPropria(cred);
 }
 
-// As duas conexões possíveis; só uma é usada (e só a criptografada ocupa memória de TLS ao conectar).
-struct ConexaoAtualizacao {
-  WiFiClientSecure segura;
-  WiFiClient simples;
-  Client& c() { return modoBancada() ? (Client&)simples : (Client&)segura; }
-};
+// As duas conexões possíveis; só uma é usada (e só a criptografada ocupa memória de TLS ao conectar). Só tipos do
+// núcleo nas assinaturas: a Arduino IDE declara as funções no topo do .ino, antes de qualquer struct daqui.
+Client& conexaoEmUso(WiFiClientSecure& segura, WiFiClient& simples) {
+  return modoBancada() ? (Client&)simples : (Client&)segura;
+}
 
 bool lerLinhaHttp(Client& c, char* buf, size_t tam, uint32_t prazo) {
   size_t n = 0;
@@ -366,15 +365,15 @@ bool lerLinhaHttp(Client& c, char* buf, size_t tam, uint32_t prazo) {
 
 // GET https://<servidor>:443<caminho> (na bancada, http://<computador>:8000), entrando com o id e a senha própria.
 // Devolve o status (-1 sem resposta) e o Content-Length em *tamanho (-1 sem ele). Deixa a conexão no corpo da resposta.
-int abrirPedido(ConexaoAtualizacao& cx, const char* caminho, long* tamanho) {
+int abrirPedido(WiFiClientSecure& segura, WiFiClient& simples, const char* caminho, long* tamanho) {
   *tamanho = -1;
-  Client& c = cx.c();
+  Client& c = conexaoEmUso(segura, simples);
   bool conectou;
   if (modoBancada()) {
-    conectou = cx.simples.connect(cfg.host, PORTA_ATUALIZACAO_BANCADA);
+    conectou = simples.connect(cfg.host, PORTA_ATUALIZACAO_BANCADA);
   } else {
-    cx.segura.setCACert(CA_RAIZ);
-    conectou = cx.segura.connect(cfg.host, 443);
+    segura.setCACert(CA_RAIZ);
+    conectou = segura.connect(cfg.host, 443);
   }
   if (!conectou) return -1;
   char credenciais[96];
@@ -451,10 +450,11 @@ bool assinaturaDoFirmwareConfere(const atualizacao::Manifesto& m) {
 
 // Baixa e grava na outra metade da memória. Só troca de firmware se tamanho e SHA-256 baterem com o manifesto.
 bool baixarFirmware(const atualizacao::Manifesto& m) {
-  ConexaoAtualizacao cx;
-  Client& c = cx.c();
+  WiFiClientSecure segura;
+  WiFiClient simples;
+  Client& c = conexaoEmUso(segura, simples);
   long tamanho = -1;
-  const int status = abrirPedido(cx, m.caminho, &tamanho);
+  const int status = abrirPedido(segura, simples, m.caminho, &tamanho);
   if (status != 200 || tamanho != (long)m.tamanho) {
     Serial.printf("Atualizacao: o arquivo nao veio (resposta %d, %ld bytes).\n", status, tamanho);
     c.stop();
@@ -520,10 +520,11 @@ void verificarAtualizacaoSePreciso() {
   ultimaTentativaMqtt = 0;
   char caminho[64];
   snprintf(caminho, sizeof(caminho), "/api/firmware/novidade?fw=%s", VERSAO_FW);
-  ConexaoAtualizacao cx;
-  Client& c = cx.c();
+  WiFiClientSecure segura;
+  WiFiClient simples;
+  Client& c = conexaoEmUso(segura, simples);
   long tamanho = -1;
-  const int status = abrirPedido(cx, caminho, &tamanho);
+  const int status = abrirPedido(segura, simples, caminho, &tamanho);
   if (status == 204) {
     Serial.println("Atualizacao: nenhuma versao nova.");
     c.stop();
