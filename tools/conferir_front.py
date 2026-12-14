@@ -43,6 +43,8 @@ def porta_livre():
 class Conferencia:
     def __init__(self, filtro, fotos, pular=()):
         self.filtro, self.fotos, self.pular = filtro, fotos, set(pular)
+        self.pagina = None                 # a última aberta: é a que o item em andamento usa
+        self.console = []                  # as últimas mensagens do console (de qualquer tipo), para o relatório
         self.resultados = []
         self.erros_js = []
 
@@ -61,14 +63,30 @@ class Conferencia:
                     raise AssertionError("erro no console: " + " | ".join(novos[:3]))
                 self.resultados.append((codigo, descricao, True, ""))
             except Exception as e:     # noqa: BLE001 - o relatório mostra qualquer falha
-                self.resultados.append((codigo, descricao, False, (str(e) or repr(e)).splitlines()[0][:220]))
+                self.resultados.append((codigo, descricao, False, (str(e) or repr(e)).splitlines()[0][:220] + self.contexto()))
             return funcao
         return decorador
+
+    def contexto(self):
+        """Onde a página estava quando o item falhou: endereço, que área estava à vista e o console recente."""
+        partes = []
+        try:
+            estado = self.pagina.evaluate("""() => ({hash: location.hash,
+              areas: [...document.querySelectorAll('[id^=area-]')].map((e) => e.id + (e.hidden ? ':escondida' : ':à vista')).join(' '),
+              html: document.documentElement.className})""")
+            partes.append(f"página {estado['hash'] or '/'} [{estado['areas']}] html.{estado['html'] or '-'}")
+        except Exception as e:     # noqa: BLE001 - a página pode ter morrido
+            partes.append(f"página inacessível ({str(e).splitlines()[0][:80]})")
+        if self.console:
+            partes.append("console: " + " | ".join(self.console[-3:]))
+        return "\n         " + "\n         ".join(partes)
 
     def foto(self, pagina, nome):
         if self.fotos:
             os.makedirs(self.fotos, exist_ok=True)
-            pagina.screenshot(path=os.path.join(self.fotos, f"{nome}.png"), full_page=True)
+            # caret="initial": senão o Playwright injeta uma folha de estilo para esconder o cursor, e a CSP do site
+            # (style-src 'self') a recusa no WebKit, que conta como erro no console.
+            pagina.screenshot(path=os.path.join(self.fotos, f"{nome}.png"), full_page=True, caret="initial")
 
 
 def main():
@@ -150,10 +168,12 @@ def nova_pagina(c, navegador, **opcoes):
     # (o desempenho é medido à parte, por tools/medir_desempenho.py).
     contexto.add_init_script("try { localStorage.setItem('mw-fx-leve', 'normal:' + Date.now()) } catch (e) {}")
     p = contexto.new_page()
+    c.pagina = p
     p.on("pageerror", lambda e: c.erros_js.append(f"pageerror: {e}"))
 
     def console(m):
         texto = m.text
+        c.console = (c.console + [f"{m.type}: {texto[:140]}"])[-6:]
         if m.type == "error" and "status of 401" not in texto and "status of 400" not in texto and "status of 404" not in texto \
                 and "status of 403" not in texto and "status of 429" not in texto:
             c.erros_js.append(texto[:200])
@@ -176,9 +196,23 @@ def visivel(p, seletor, tempo=6000):
     p.wait_for_selector(seletor, state="visible", timeout=tempo)
 
 
-def sem_rolagem_lateral(p):
+# Quem passa da largura da tela: os elementos visíveis mais fundos cuja borda direita sai da página.
+QUEM_PASSA = """() => {
+  const w = document.documentElement.clientWidth, nome = (e) => e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') +
+    (typeof e.className === 'string' && e.className.trim() ? '.' + e.className.trim().split(/\\s+/).slice(0, 2).join('.') : '');
+  const fora = [...document.querySelectorAll('body *')].filter((e) => {
+    const r = e.getBoundingClientRect();
+    return r.width && r.height && r.right > w + 1 && getComputedStyle(e).position !== 'fixed';
+  });
+  const fundos = fora.filter((e) => !fora.some((o) => o !== e && e.contains(o)));
+  return fundos.slice(0, 4).map((e) => nome(e) + ' até ' + Math.round(e.getBoundingClientRect().right) + 'px');
+}"""
+
+
+def sem_rolagem_lateral(p, onde=""):
     largura = p.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
-    assert largura <= 1, f"a página rola {largura}px para o lado"
+    if largura > 1:
+        raise AssertionError(f"{onde + ': ' if onde else ''}a página rola {largura}px para o lado ({'; '.join(p.evaluate(QUEM_PASSA))})")
 
 
 def conferir(c, navegador, url, caixa, tornar_admin=lambda email: None):
@@ -359,7 +393,7 @@ def conferir(c, navegador, url, caixa, tornar_admin=lambda email: None):
             sec = p.locator(f"#area-app section[data-rota={rota}]")
             assert sec.is_visible(), f"#{rota} não apareceu"
             assert p.locator(f"#area-app section[data-rota={rota}] h1, #area-app section[data-rota={rota}] h2").count(), f"#{rota} sem título"
-            sem_rolagem_lateral(p)
+            sem_rolagem_lateral(p, f"#{rota}")
             c.foto(p, f"conta-nova-{rota}")
 
     @c.item("F15", "Medidores: Adicionar medidor mostra um código de pareamento com prazo")
