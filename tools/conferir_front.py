@@ -30,6 +30,8 @@ SENHA = "Tomada-azul-2026-teste"
 # Usam ferramentas que só o Chromium tem (autenticador virtual de passkeys, processador mais lento): nos outros
 # navegadores, aparecem como "pulado", não como falha.
 SO_CHROMIUM = {"F26", "F27", "F29", "F64"}
+# O Firefox do Playwright não emula celular nem toque de verdade (o touchscreen.tap não chega como toque ao site).
+PULAR = {"chromium": set(), "firefox": SO_CHROMIUM | {"F52"}, "webkit": SO_CHROMIUM}
 ROTAS_APP = ["painel", "medidores", "aparelhos", "economia", "seguranca", "privacidade", "conta", "avisos", "plano",
              "relatorio", "compartilhar", "integracao"]
 
@@ -43,7 +45,7 @@ def porta_livre():
 class Conferencia:
     def __init__(self, filtro, fotos, pular=()):
         self.filtro, self.fotos, self.pular = filtro, fotos, set(pular)
-        self.pagina = None                 # a última aberta: é a que o item em andamento usa
+        self.paginas = []                  # a mais nova ainda aberta é a que o item em andamento usa
         self.console = []                  # as últimas mensagens do console (de qualquer tipo), para o relatório
         self.resultados = []
         self.erros_js = []
@@ -53,7 +55,7 @@ class Conferencia:
             if self.filtro and not codigo.startswith(self.filtro):
                 return funcao
             if codigo in self.pular:
-                self.resultados.append((codigo, descricao, None, "só no Chromium"))
+                self.resultados.append((codigo, descricao, None, "o Playwright não tem como conferir isto neste navegador"))
                 return funcao
             antes = len(self.erros_js)
             try:
@@ -70,8 +72,11 @@ class Conferencia:
     def contexto(self):
         """Onde a página estava quando o item falhou: endereço, que área estava à vista e o console recente."""
         partes = []
+        abertas = [pg for pg in self.paginas if not pg.is_closed()]
         try:
-            estado = self.pagina.evaluate("""() => ({hash: location.hash,
+            if not abertas:
+                raise RuntimeError("nenhuma página aberta")
+            estado = abertas[-1].evaluate("""() => ({hash: location.hash,
               areas: [...document.querySelectorAll('[id^=area-]')].map((e) => e.id + (e.hidden ? ':escondida' : ':à vista')).join(' '),
               html: document.documentElement.className})""")
             partes.append(f"página {estado['hash'] or '/'} [{estado['areas']}] html.{estado['html'] or '-'}")
@@ -84,9 +89,12 @@ class Conferencia:
     def foto(self, pagina, nome):
         if self.fotos:
             os.makedirs(self.fotos, exist_ok=True)
-            # caret="initial": senão o Playwright injeta uma folha de estilo para esconder o cursor, e a CSP do site
-            # (style-src 'self') a recusa no WebKit, que conta como erro no console.
+            # Para a foto, o Playwright injeta estilos (cursor, barras de rolagem). A CSP do site (style-src 'self') os
+            # recusa no WebKit, com erro no console: só essas recusas, durante a foto, não contam como erro do site.
+            antes = len(self.erros_js)
             pagina.screenshot(path=os.path.join(self.fotos, f"{nome}.png"), full_page=True, caret="initial")
+            pagina.wait_for_timeout(150)          # as mensagens do console chegam um instante depois
+            self.erros_js[antes:] = [e for e in self.erros_js[antes:] if "Refused to apply a stylesheet" not in e]
 
 
 def main():
@@ -116,7 +124,7 @@ def main():
                 time.sleep(0.3)
         else:
             raise SystemExit("O servidor não subiu.")
-        c = Conferencia(args.so, args.fotos, () if args.navegador == "chromium" else SO_CHROMIUM)
+        c = Conferencia(args.so, args.fotos, PULAR[args.navegador])
         with sync_playwright() as pw:
             navegador = getattr(pw, args.navegador).launch()
             def tornar_admin(email):     # como quem opera o servidor faria, pela linha de comando
@@ -140,7 +148,8 @@ def main():
         print(f"{rotulo} {codigo}  {descricao}{'' if ok else '  -> ' + erro}")
     feitos = len(c.resultados) - len(pulados)
     print(f"\n{args.navegador}: {feitos - len(falhas)} de {feitos} itens certos"
-          f"{f' ({len(pulados)} só no Chromium, pulados)' if pulados else ''}. Registro do servidor: {registro.name}")
+          f"{f' ({len(pulados)} pulados: o Playwright não confere neste navegador)' if pulados else ''}. "
+          f"Registro do servidor: {registro.name}")
     sys.exit(1 if falhas else 0)
 
 
@@ -168,8 +177,9 @@ def nova_pagina(c, navegador, **opcoes):
     # (o desempenho é medido à parte, por tools/medir_desempenho.py).
     contexto.add_init_script("try { localStorage.setItem('mw-fx-leve', 'normal:' + Date.now()) } catch (e) {}")
     p = contexto.new_page()
-    c.pagina = p
+    c.paginas.append(p)
     p.on("pageerror", lambda e: c.erros_js.append(f"pageerror: {e}"))
+    p.on("crash", lambda _p: c.erros_js.append("a página TRAVOU (o processo do navegador caiu)"))
 
     def console(m):
         texto = m.text
@@ -535,7 +545,7 @@ def conferir(c, navegador, url, caixa, tornar_admin=lambda email: None):
         visivel(p, "#op-conteudo")
         p.wait_for_function("document.querySelectorAll('#op-numeros li').length === 4")
         texto = p.inner_text("#op-conteudo")
-        for trecho in ("Medidores online", "Cópia mais nova", "Conferência diária", "MQTT"):
+        for trecho in ("Medidores online", "Cópia mais nova", "Conferência diária", "MQTT", "Erros no app", "Aviso de fora do ar"):
             assert trecho in texto, trecho
         assert email not in texto, "o painel não mostra e-mail de ninguém"
         p.wait_for_timeout(1500)            # a transição entre telas termina
@@ -758,14 +768,15 @@ def conferir(c, navegador, url, caixa, tornar_admin=lambda email: None):
     m.context.close()
 
     # ------------------------------------------------------------------ celular lento
-    @c.item("F64", "Celular lento (8 núcleos, processador 6x mais lento): o app liga o modo leve sozinho e lembra")
+    @c.item("F64", "Celular lento (8 núcleos, processador 20x mais lento): o app liga o modo leve sozinho e lembra")
     def _():
         contexto = navegador.new_context(viewport={"width": 360, "height": 740}, device_scale_factor=2, is_mobile=True, has_touch=True)
         contexto.add_init_script("Object.defineProperty(navigator, 'hardwareConcurrency', { get: () => 8 })")
         lento = contexto.new_page()
         lento.on("pageerror", lambda e: c.erros_js.append(f"pageerror: {e}"))
         cdp = contexto.new_cdp_session(lento)
-        cdp.send("Emulation.setCPUThrottlingRate", {"rate": 6})
+        # 20x: o computador do GitHub é rápido o bastante para passar de 40 quadros/s mesmo 6x mais lento.
+        cdp.send("Emulation.setCPUThrottlingRate", {"rate": 20})
         lento.goto(url + "/#inicio")
         assert not lento.evaluate("() => document.documentElement.classList.contains('fx-leve')"), "ligou antes de medir"
         lento.wait_for_function("() => document.documentElement.classList.contains('fx-leve')", timeout=15000)
