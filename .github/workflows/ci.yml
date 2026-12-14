@@ -19,8 +19,8 @@ jobs:
     name: Testes do backend
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       # Para testar a senha própria por medidor contra um broker de verdade
@@ -36,8 +36,8 @@ jobs:
     name: Testes do aplicativo (JavaScript)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
         with:
           node-version: "22"
       # As contas do "E se eu…?" no navegador têm de bater com as do servidor (mesmos casos)
@@ -55,7 +55,7 @@ jobs:
     name: Testes do firmware no computador
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - run: g++ -std=c++11 -Wall -Wextra -Werror -o teste_pzem tests/firmware/teste_pzem_modbus.cpp
       - run: ./teste_pzem
       - run: g++ -std=c++11 -Wall -Wextra -Werror -o teste_fases tests/firmware/teste_fases.cpp
@@ -79,7 +79,7 @@ jobs:
     name: Preparar servidor (Ubuntu)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - run: shellcheck infra/preparar_servidor.sh
       - name: Rodar o script (duas vezes, para ver que pode repetir)
         run: |
@@ -125,7 +125,7 @@ jobs:
       matrix:
         nucleo: ["", "3.2.1"]
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       # O config.h de verdade nunca vai para o GitHub. Para compilar, usa-se o de exemplo.
       - name: Criar config.h a partir do exemplo
         run: |
