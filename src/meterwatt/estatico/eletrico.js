@@ -26,6 +26,7 @@
   const CORES = ["#36e3ff", "#ffb020", "#ff4fd8", "#46f0a0"];
   const aleat = (a, b) => a + Math.random() * (b - a);
   const dprDe = () => Math.min(2, devicePixelRatio || 1);
+  const leveAgora = () => raiz.classList.contains("fx-leve");      // pode ligar depois de abrir (efeitos.js mede)
 
   // Linha quebrada de raio entre dois pontos: o mesmo desenho serve para os arcos e as faíscas.
   function raio(g, x1, y1, x2, y2, desvio, passos) {
@@ -182,7 +183,7 @@
   }
   let W = 0, H = 0;
   const medirTela = () => {
-    const d = dprDe();
+    const d = leveAgora() ? 1 : dprDe();          // no modo leve, um pixel por ponto: um quarto do trabalho
     W = innerWidth; H = innerHeight;
     tela.width = Math.round(W * d); tela.height = Math.round(H * d);
     ctx.setTransform(d, 0, 0, d, 0, 0);
@@ -197,14 +198,17 @@
       a: aleat(0, 6.28), va: aleat(-0.4, 0.4), raio: 30, alfa: daBorda ? 0 : 1, pego: false };
     if (daBorda) { o.x = Math.random() < 0.5 ? -40 : W + 40; o.vx = o.x < 0 ? aleat(20, 50) : aleat(-50, -20); }
     objetos.push(o);
+    tela.dataset.objetos = String(objetos.length);
   }
   const QUANTOS = leve ? 3 : (W < 700 ? 4 : 6);
   for (let i = 0; i < QUANTOS; i++) novoObjeto(false);
+  addEventListener("mw-leve", () => { medirTela(); objetos.splice(3); tela.dataset.objetos = String(objetos.length); });
 
   function desfazer(o) {
     const i = objetos.indexOf(o);
     if (i < 0) return;
     objetos.splice(i, 1);
+    tela.dataset.objetos = String(objetos.length);
     desfeitos++;
     tela.dataset.desfeitos = String(desfeitos);
     const cos = Math.cos(o.a), sen = Math.sin(o.a);
@@ -257,10 +261,22 @@
     o.va = o.vx / 300;
   });
 
-  let antes = performance.now();
+  // No modo leve, o fundo para quando ninguém mexe por 8 segundos (fica o último quadro) e volta no primeiro toque,
+  // rolagem ou movimento do ponteiro: é enfeite, e parado não gasta bateria.
+  let antes = performance.now(), anotado = 0, mexeu = performance.now(), parado = false;
+  const acordar = () => {
+    mexeu = performance.now();
+    if (parado) { parado = false; antes = mexeu; requestAnimationFrame(quadroParede); }
+  };
+  // resize também: mudar o tamanho do canvas apaga o desenho, e um fundo parado ficaria vazio.
+  for (const evento of ["pointerdown", "pointermove", "scroll", "keydown", "resize", "mw-leve"]) addEventListener(evento, acordar, { passive: true });
   function quadroParede(agora) {
+    if (leveAgora() && agora - mexeu > 8000 && !pego && !particulas.length && !choques.length) { parado = true; return; }
     requestAnimationFrame(quadroParede);
     if (document.hidden) return;
+    // Modo leve: ~20 quadros por segundo com tudo flutuando devagar (no máximo 18 px/s, não se nota), ~30 quando
+    // alguém arremessa ou desfaz um objeto.
+    if (leveAgora() && agora - antes < (pego || particulas.length || choques.length ? 31 : 48)) return;
     const dt = Math.min(0.05, (agora - antes) / 1000);
     antes = agora;
     ctx.clearRect(0, 0, W, H);
@@ -306,7 +322,8 @@
       ctx.stroke(); ctx.shadowBlur = 0;
     }
     ctx.globalAlpha = 1;
-    tela.dataset.objetos = String(objetos.length);
+    if (agora - anotado < 250) return;          // mexer no DOM a cada quadro recalcula estilos: 4 vezes por segundo basta
+    anotado = agora;
     const o0 = objetos.find((o) => o.alfa >= 1 && !o.pego);           // para a conferência automática achar um objeto
     tela.dataset.primeiro = o0 ? `${Math.round(o0.x)},${Math.round(o0.y)}` : "";
     tela.dataset.todos = objetos.filter((o) => o.alfa >= 1 && !o.pego).map((o) => `${Math.round(o.x)},${Math.round(o.y)}`).join(";");

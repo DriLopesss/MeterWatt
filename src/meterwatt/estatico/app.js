@@ -3584,19 +3584,25 @@ const particulas = (() => {
   const mouse = { x: -9999, y: -9999 };
   const cores = ["255,176,32", "54,227,255", "255,79,216", "167,139,250"];
 
+  const leve = () => document.documentElement.classList.contains("fx-leve");
+  let ultimo = 0;
+
   function medir() {
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const dpr = leve() ? 1 : Math.min(2, window.devicePixelRatio || 1);
     larg = innerWidth; alt = innerHeight;
     canvas.width = larg * dpr; canvas.height = alt * dpr;
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const n = Math.round(Math.min(110, (larg * alt) / 14000));
+    // As linhas entre partículas crescem com o quadrado da quantidade: no modo leve, metade delas.
+    const n = Math.round(Math.min(110, (larg * alt) / 14000) / (leve() ? 2 : 1));
     pontos = Array.from({ length: n }, () => ({
       x: Math.random() * larg, y: Math.random() * alt, vx: (Math.random() - .5) * .3, vy: (Math.random() - .5) * .3,
       r: Math.random() * 1.6 + .6, cor: cores[Math.floor(Math.random() * cores.length)],
     }));
   }
 
-  function passo() {
+  function passo(t) {
+    if (leve() && t - ultimo < 31) { if (ligado) quadro = requestAnimationFrame(passo); return; }   // ~30 quadros/s
+    ultimo = t;
     c.clearRect(0, 0, larg, alt);
     for (const p of pontos) {
       const dx = p.x - mouse.x, dy = p.y - mouse.y, d2 = dx * dx + dy * dy;
@@ -3631,6 +3637,7 @@ const particulas = (() => {
   addEventListener("pointermove", (e) => { mouse.x = e.clientX; mouse.y = e.clientY; }, { passive: true });
   addEventListener("pointerleave", () => { mouse.x = mouse.y = -9999; });
   addEventListener("resize", () => { if (ligado) medir(); });
+  addEventListener("mw-leve", () => { if (ligado) medir(); });
   document.addEventListener("visibilitychange", () => {
     if (!ligado) return;
     cancelAnimationFrame(quadro);

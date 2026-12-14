@@ -11,7 +11,9 @@
  * - Tela de erro e sem conexão: apagão, com a luz da lanterna seguindo o ponteiro e um interruptor.
  *
  * Com "reduzir movimento" no aparelho, nada anda: só os desenhos parados. Em aparelho fraco (poucos núcleos
- * ou economia de dados), o fundo e a inclinação dos cartões ficam desligados.
+ * ou economia de dados), o fundo e a inclinação dos cartões ficam desligados. Celular barato costuma ter 8 núcleos
+ * lentos, então também medimos: abaixo de ~40 quadros por segundo logo depois de abrir, liga o modo leve (classe
+ * fx-leve e o evento "mw-leve"), em que os desenhos animados usam menos pixels e menos quadros.
  * Estilos pelo CSSOM (el.style.setProperty): a CSP do site bloqueia o atributo style.
  */
 "use strict";
@@ -23,6 +25,37 @@
   const ponteiroFino = matchMedia("(pointer: fine)").matches;
   raiz.classList.toggle("fx-leve", Boolean(leve));
   raiz.classList.toggle("fx-parado", semMovimento);
+
+  // O resultado fica guardado por 7 dias ("leve:<quando>" ou "normal:<quando>"): não mede de novo a cada abertura.
+  const LEMBRAR_LEVE = "mw-fx-leve";
+  const guardar = (resultado) => { try { localStorage.setItem(LEMBRAR_LEVE, `${resultado}:${Date.now()}`); } catch { /* sem armazenamento */ } };
+  function ligarLeve() {
+    if (raiz.classList.contains("fx-leve")) return;
+    raiz.classList.add("fx-leve");
+    dispatchEvent(new Event("mw-leve"));
+  }
+  function medirQuadros() {
+    const intervalos = [];
+    let antes = 0;
+    const passo = (t) => {
+      if (document.hidden) { setTimeout(medirQuadros, 3000); return; }       // aba escondida: mede quando voltar
+      if (antes) intervalos.push(t - antes);
+      antes = t;
+      if (intervalos.length < 60) { requestAnimationFrame(passo); return; }
+      intervalos.sort((a, b) => a - b);
+      const fraco = intervalos[30] > 25;                                    // mediana abaixo de 40 quadros/s
+      guardar(fraco ? "leve" : "normal");
+      if (fraco) ligarLeve();
+    };
+    requestAnimationFrame(passo);
+  }
+  if (!leve && !semMovimento) {
+    let lembrado = "";
+    try { lembrado = localStorage.getItem(LEMBRAR_LEVE) || ""; } catch { /* sem armazenamento */ }
+    const [resultado, quando] = lembrado.split(":");
+    if (Date.now() - (Number(quando) || 0) > 7 * 86400e3) setTimeout(medirQuadros, 1500);   // depois do trabalho de abrir
+    else if (resultado === "leve") ligarLeve();                             // já mediu nesta semana
+  }
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
   const el = (tag, classe, ...filhos) => { const n = document.createElement(tag); if (classe) n.className = classe; n.append(...filhos); return n; };

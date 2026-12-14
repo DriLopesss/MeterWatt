@@ -18,6 +18,7 @@
 (() => {
   const NS = "http://www.w3.org/2000/svg";
   const semMovimento = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const leveAgora = () => document.documentElement.classList.contains("fx-leve");   // efeitos.js liga quando o aparelho não aguenta
   const COR = { ambar: "#ffb020", magenta: "#ff4fd8", ciano: "#36e3ff", verde: "#46f0a0", vermelho: "#ff6b84",
     fundo: "#171428", energia: "#ffb020", base: "#ff4fd8", resto: "#8a85b0", normal: "#b7b2d8", grade: "rgba(255,255,255,.08)" };
   const COR_DO_TIPO = { circuito: COR.energia, aparelho: COR.energia, entrada: COR.energia, base: COR.base, resto: COR.resto };
@@ -801,13 +802,14 @@
       new ResizeObserver(() => this.medir()).observe(caixa);
       new IntersectionObserver((e) => { this.naTela = e[0].isIntersecting; this.agendar(); }).observe(caixa);
       document.addEventListener("visibilitychange", () => this.agendar());
+      addEventListener("mw-leve", () => this.medir());
       this.medir();
     }
 
     medir() {
       const r = this.caixa.getBoundingClientRect();
       if (!r.width) return;
-      this.dpr = Math.min(2, window.devicePixelRatio || 1);
+      this.dpr = leveAgora() ? 1 : Math.min(2, window.devicePixelRatio || 1);
       this.larg = r.width; this.alt = r.height;
       this.canvas.width = Math.round(r.width * this.dpr);
       this.canvas.height = Math.round(r.height * this.dpr);
@@ -841,7 +843,7 @@
     passo(t) {
       if (!this.ativa) return;
       if (this.caixa.offsetParent === null) { this.ativa = false; return; }    // saiu do painel: para até voltar
-      if (t - this.ultimo >= 33) {                          // ~30 quadros por segundo bastam
+      if (t - this.ultimo >= (leveAgora() ? 66 : 33)) {     // ~30 quadros por segundo bastam (15 no modo leve)
         const dt = Math.min(0.1, (t - (this.ultimo || t)) / 1000);
         this.ultimo = t;
         this.nivel += (this.alvo - this.nivel) * Math.min(1, dt * 1.5);

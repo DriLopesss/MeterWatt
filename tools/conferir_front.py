@@ -131,6 +131,9 @@ def nova_pagina(c, navegador, **opcoes):
     # O container do teste tem poucos núcleos e o app desligaria os efeitos pesados ("aparelho fraco"):
     # finge um computador comum, para conferir os efeitos também.
     contexto.add_init_script("Object.defineProperty(navigator, 'hardwareConcurrency', { get: () => 8 })")
+    # Aparelho rápido: sem GPU, este computador é lento para os desenhos e o app ligaria o modo leve sozinho
+    # (o desempenho é medido à parte, por tools/medir_desempenho.py).
+    contexto.add_init_script("try { localStorage.setItem('mw-fx-leve', 'normal:' + Date.now()) } catch (e) {}")
     p = contexto.new_page()
     p.on("pageerror", lambda e: c.erros_js.append(f"pageerror: {e}"))
 
@@ -700,6 +703,24 @@ def conferir(c, navegador, url, caixa, tornar_admin=lambda email: None):
         assert m.locator(".mw-dica.on").count(), "a dica não apareceu no toque"
 
     m.context.close()
+
+    # ------------------------------------------------------------------ celular lento
+    @c.item("F64", "Celular lento (8 núcleos, processador 6x mais lento): o app liga o modo leve sozinho e lembra")
+    def _():
+        contexto = navegador.new_context(viewport={"width": 360, "height": 740}, device_scale_factor=2, is_mobile=True, has_touch=True)
+        contexto.add_init_script("Object.defineProperty(navigator, 'hardwareConcurrency', { get: () => 8 })")
+        lento = contexto.new_page()
+        lento.on("pageerror", lambda e: c.erros_js.append(f"pageerror: {e}"))
+        cdp = contexto.new_cdp_session(lento)
+        cdp.send("Emulation.setCPUThrottlingRate", {"rate": 6})
+        lento.goto(url + "/#inicio")
+        assert not lento.evaluate("() => document.documentElement.classList.contains('fx-leve')"), "ligou antes de medir"
+        lento.wait_for_function("() => document.documentElement.classList.contains('fx-leve')", timeout=15000)
+        assert lento.evaluate("() => localStorage.getItem('mw-fx-leve')").startswith("leve:")
+        assert lento.evaluate("() => document.getElementById('papel-de-parede').width") == 360, "o fundo não baixou a resolução"
+        lento.reload()                         # na próxima vez, já abre leve, sem medir de novo
+        assert lento.evaluate("() => document.documentElement.classList.contains('fx-leve')")
+        contexto.close()
 
     # ------------------------------------------------------------------ acessibilidade e movimento
     a = nova_pagina(c, navegador, viewport={"width": 1280, "height": 900}, reduced_motion="reduce")

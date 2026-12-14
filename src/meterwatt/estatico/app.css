@@ -1106,6 +1106,9 @@ body.vendo-outra-casa .so-da-casa{display:none}
 /* ---------- parado, leve e impressão ---------- */
 .fx-parado .faisca-desenho,.fx-parado .tampa-led,.fx-parado .vitrine-aneis i,.fx-parado .disco-roda b{animation:none}
 .fx-leve .fundo-camada{will-change:auto}
+/* As linhas do fluxo andam aos saltos no modo leve (7 por segundo em vez de 60): ainda mostram o sentido da energia,
+   com bem menos pintura (medido com tools/medir_desempenho.py). */
+.fx-leve .fluxo-corre{animation-timing-function:steps(14)}
 @media print{
   .fundo-circuito,.cortina-disjuntores,.fuga-faiscas,.faisca-mascote,.disco-relogio,.osciloscopio{display:none!important}
   .revelar,.fx-rolagem-css *{opacity:1!important;translate:none!important;rotate:none!important;scale:none!important;animation:none!important}
