@@ -141,20 +141,27 @@ struct WiFiManager {
   // o celular envia o formulário
   void enviar(std::map<std::string, std::string> v) { for (auto* c : campos) if (v.count(c->id)) c->valor = v[c->id]; if (salvar) salvar(); }
 };
-struct Client {};
-struct WiFiClient : Client {};
+// Como no núcleo do ESP32: as duas conexões são um Client (métodos virtuais).
+struct Client {
+  virtual ~Client() {}
+  virtual int available() { return 0; }
+  virtual int read() { return -1; }
+  virtual int read(uint8_t*, size_t) { return 0; }
+  virtual bool connected() { return false; }
+  virtual void stop() {}
+  void printf(const char*, ...) {}
+};
+// Sem servidor no simulado: toda conexão falha; só contamos quem tentou e onde (a atualização é testada à parte).
+struct WiFiClient : Client {
+  static int conexoesHttp, ultimaPorta;
+  bool connect(const char*, int porta) { conexoesHttp++; ultimaPorta = porta; return false; }
+};
+int WiFiClient::conexoesHttp = 0, WiFiClient::ultimaPorta = 0;
 struct WiFiClientSecure : Client {
   const char* ca = nullptr;
   void setCACert(const char* c) { ca = c; }
-  // Sem servidor HTTPS no simulado: toda conexão falha (a atualização pela internet é testada à parte).
   static int conexoesHttps;
   bool connect(const char*, int) { conexoesHttps++; return false; }
-  void printf(const char*, ...) {}
-  int available() { return 0; }
-  int read() { return -1; }
-  int read(uint8_t*, size_t) { return 0; }
-  bool connected() { return false; }
-  void stop() {}
 };
 int WiFiClientSecure::conexoesHttps = 0;
 struct Publicacao { std::string topico, corpo; bool retido; };

@@ -200,6 +200,8 @@ python tools/bancada.py
 
 Na primeira vez, ele sorteia as senhas do MQTT e da rede de configuração (em `bancada/`, fora do Git), descobre o IP do computador e gera o `firmware/mwatt_pzem/config.h` pronto para gravar. Depois liga o Mosquitto e o site (aberto para a rede da casa) e mostra quando o medidor conecta ou é recusado. Ctrl+C desliga tudo. Se o IP do computador mudar, use `--refazer-config` e grave o ESP32 de novo (ou troque o servidor na página `MeterWatt-XXXX`).
 
+A bancada também testa a **atualização pela internet**: o firmware gravado por ela busca versão nova no site do computador, assinada com uma chave **só de teste** (em `bancada/`) e com outro texto assinado, que nunca vale num medidor de produção. `--publicar-teste ARQUIVO.bin` publica uma versão e `--verificar-agora mw-...` pede para a placa procurar na hora. Passo a passo em [`docs/teste-do-zero.md`](docs/teste-do-zero.md), item 7.
+
 ### 5. Primeiro teste de bancada com o módulo real
 1. **Só o ESP32, sem o PZEM.** O Monitor Serial deve mostrar `"sensor_ok":false,"erro_sensor":"sem_resposta"`, e o painel, "Sensor sem leitura". Isso é o esperado.
 2. **PZEM ligado ao ESP32, ainda sem rede elétrica.** Continua `sem_resposta`: o módulo só responde quando está energizado pela rede.

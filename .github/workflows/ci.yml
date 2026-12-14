@@ -131,6 +131,14 @@ jobs:
         run: |
           cp firmware/mwatt_pzem/config.example.h firmware/mwatt_pzem/config.h
           cp firmware/legado/mwatt/config.example.h firmware/legado/mwatt/config.h
+      # A mesma placa gravada pelo tools/bancada.py: atualização pela internet de teste, com chave descartável.
+      - name: Firmware da bancada (ATUALIZACAO_BANCADA 1)
+        run: |
+          pip install --quiet cryptography
+          mkdir -p ci-bancada && cp -r firmware/mwatt_pzem ci-bancada/mwatt_pzem
+          sed -i 's/#define ATUALIZACAO_BANCADA 0/#define ATUALIZACAO_BANCADA 1/' ci-bancada/mwatt_pzem/config.h
+          grep -q '#define ATUALIZACAO_BANCADA 1' ci-bancada/mwatt_pzem/config.h
+          python3 tools/bancada.py --cabecalho-teste ci-bancada/mwatt_pzem/chave_firmware_bancada.h
       - uses: arduino/compile-sketches@v1
         with:
           cli-compile-flags: |
@@ -148,4 +156,5 @@ jobs:
           sketch-paths: |
             - firmware/mwatt_pzem
             - firmware/legado/mwatt
+            - ci-bancada/mwatt_pzem
           enable-deltas-report: false

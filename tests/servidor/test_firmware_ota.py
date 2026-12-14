@@ -170,7 +170,10 @@ def test_ferramenta_gera_chave_e_assina(tmp_path, monkeypatch, capsys):
     with pytest.raises(SystemExit):
         assinar_firmware.main(["gerar-chave", str(tmp_path / "chaves")])          # não sobrescreve sem --forcar
     binario = tmp_path / "x.bin"
-    binario.write_bytes(b"\xe9" + b"\x00" * 99)
+    binario.write_bytes(b"\xe9" + b"\x00" * 99)               # sem a versão dentro: o medidor baixaria para sempre
+    assert assinar_firmware.main(["assinar", str(binario), "--versao", "3.8.1", "--chave", str(privada)]) == 2
+    assert "VERSAO_FW" in capsys.readouterr().err
+    binario.write_bytes(b"\xe9" + b"\x00" * 40 + b"3.8.1\x00" + b"\x00" * 53)
     assert assinar_firmware.main(["assinar", str(binario), "--versao", "3.8.1", "--chave", str(privada)]) == 0
     assert "versao=3.8.1" in (tmp_path / "x.bin.manifesto").read_text()
     binario.write_bytes(b"MZ nao e firmware")
@@ -190,3 +193,31 @@ def test_linha_de_comando(tmp_path, monkeypatch, capsys, chave):
     assert "3.8.1" in capsys.readouterr().out and True
     assert main(["--retirar-firmware", "3.8.1"]) == 0
     assert main(["--retirar-firmware", "3.8.1"]) == 2
+
+
+def test_bancada_e_producao_nao_se_misturam(ambiente, relogio, chave, tmp_path):
+    """A versão assinada na bancada (outro texto) não serve em produção, e vice-versa, mesmo com a mesma chave."""
+    from meterwatt import config
+    from meterwatt.mensageiro import MensageiroMemoria
+    from meterwatt.plataforma import Plataforma
+    dados = b"\xe9" + os.urandom(999)
+    for nome, bancada in (("producao", False), ("bancada", True)):
+        (tmp_path / f"{nome}.bin").write_bytes(dados)
+        (tmp_path / f"{nome}.manifesto").write_text(assinar_firmware.assinar_bytes(dados, "3.8.1", chave, bancada=bancada))
+    for modo_bancada in (False, True):
+        cfg = config.carregar({**ambiente, "MW_PASTA_INSTANCIA": str(tmp_path / f"i{modo_bancada}"),
+                               "MW_FIRMWARE_CHAVE_PUBLICA": publica_b64(chave), "MW_FIRMWARE_BANCADA": "1" if modo_bancada else "0"})
+        p = Plataforma(cfg, MensageiroMemoria(), relogio=relogio)
+        certo, errado = ("bancada", "producao") if modo_bancada else ("producao", "bancada")
+        with pytest.raises(ValueError, match="não confere"):
+            p.firmware.publicar(str(tmp_path / f"{errado}.bin"), str(tmp_path / f"{errado}.manifesto"))
+        assert p.firmware.publicar(str(tmp_path / f"{certo}.bin"), str(tmp_path / f"{certo}.manifesto")) == "3.8.1"
+        p.fechar_conexao_da_thread()
+
+
+def test_producao_recusa_modo_bancada():
+    from meterwatt import config
+    base = {"MW_MODO": "producao", "MW_URL_PUBLICA": "https://painel.exemplo.com.br", "MW_CHAVE_CRIPTO": config.gerar_chave(),
+            "MW_SMTP_HOST": "smtp.exemplo.com.br"}
+    with pytest.raises(config.ConfiguracaoInvalida, match="MW_FIRMWARE_BANCADA"):
+        config.carregar({**base, "MW_FIRMWARE_BANCADA": "1"})

@@ -33,6 +33,13 @@
 // assim ninguém "reserva" o id de um medidor que ainda não foi vendido. Uma por medidor; não compartilhe.
 #define CHAVE_FABRICA ""
 
+// --- Atualização pela internet, na bancada ---
+// O tools/bancada.py liga isto (1) e cria a chave SÓ DE TESTE em chave_firmware_bancada.h. Aí, ligado ao broker do
+// computador (sem TLS), o medidor busca versão nova no site da bancada (porta abaixo), assinada com essa chave.
+// Deixe 0 em todo medidor que vai para uma casa: o firmware de produção só atualiza por HTTPS.
+#define ATUALIZACAO_BANCADA 0
+#define PORTA_ATUALIZACAO_BANCADA 8000
+
 // --- Serial do PZEM-004T v3.0 (Serial2 do ESP32) ---
 // GPIO16 recebe (liga no TX do PZEM) e GPIO17 envia (liga no RX do PZEM).
 // O sinal precisa chegar ao GPIO16 em 3,3 V. Veja "Ligação do PZEM" no README.

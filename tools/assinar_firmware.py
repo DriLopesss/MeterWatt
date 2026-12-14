@@ -35,8 +35,10 @@ CABECALHO = os.path.join(RAIZ, "firmware", "mwatt_pzem", "chave_firmware.h")
 VERSAO = re.compile(r"^\d{1,4}(\.\d{1,4}){0,2}$")
 
 
-def texto_assinado(versao, tamanho, sha256):
-    return f"meterwatt-firmware\n{versao}\n{tamanho}\n{sha256}\n".encode()
+def texto_assinado(versao, tamanho, sha256, bancada=False):
+    # Igual a src/meterwatt/firmware.py e atualizacao.h. A bancada (tools/bancada.py) assina outro texto.
+    prefixo = "meterwatt-firmware-bancada" if bancada else "meterwatt-firmware"
+    return f"{prefixo}\n{versao}\n{tamanho}\n{sha256}\n".encode()
 
 
 def manifesto(versao, tamanho, sha256, assinatura_hex):
@@ -44,9 +46,15 @@ def manifesto(versao, tamanho, sha256, assinatura_hex):
             f"caminho=/api/firmware/arquivo/{versao}\n")
 
 
-def assinar_bytes(dados, versao, chave_privada):
+def versao_no_binario(dados, versao):
+    """O VERSAO_FW do .ino fica no binário como texto terminado em zero. Se a versão do manifesto não estiver lá, o
+    medidor instalaria, ligaria com a versão antiga, veria a "nova" de novo e baixaria para sempre."""
+    return versao.encode() + b"\0" in dados
+
+
+def assinar_bytes(dados, versao, chave_privada, bancada=False):
     sha = hashlib.sha256(dados).hexdigest()
-    assinatura = chave_privada.sign(texto_assinado(versao, len(dados), sha), ec.ECDSA(hashes.SHA256()))
+    assinatura = chave_privada.sign(texto_assinado(versao, len(dados), sha, bancada), ec.ECDSA(hashes.SHA256()))
     return manifesto(versao, len(dados), sha, assinatura.hex())
 
 
@@ -105,6 +113,10 @@ def main(argv=None):
         dados = f.read()
     if not dados or dados[0] != 0xE9:
         print("Isso não parece um firmware de ESP32 (o arquivo .bin exportado começa com o byte 0xE9).", file=sys.stderr)
+        return 2
+    if not versao_no_binario(dados, args.versao):
+        print(f"O binário não tem a versão {args.versao}: mude VERSAO_FW no mwatt_pzem.ino para \"{args.versao}\" e exporte "
+              "de novo. Sem isso o medidor baixaria a mesma versão para sempre.", file=sys.stderr)
         return 2
     with open(args.chave, "rb") as f:
         chave = serialization.load_pem_private_key(f.read(), password=None)

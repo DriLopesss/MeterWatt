@@ -94,7 +94,7 @@ O painel só abre numa entrada **com chave de acesso** (passkey) de menos de 12 
 Os medidores perguntam ao servidor, a cada 6 horas, se há versão nova, e só instalam uma versão **assinada pela equipe**, mais nova que a atual, conferindo tamanho e SHA-256 do arquivo. A chave que assina fica **fora do servidor**: quem invadir o servidor não consegue mandar firmware para os medidores.
 
 1. **Uma vez só:** `python tools/assinar_firmware.py gerar-chave ~/chaves-meterwatt`. Guarde a `firmware-privada.pem` com cópia (pendrive ou gerenciador de senhas), nunca no repositório nem no servidor. A pública vai sozinha para `firmware/mwatt_pzem/chave_firmware.h` (commit dela) e a linha `MW_FIRMWARE_CHAVE_PUBLICA=...` vai no `.env`. Grave essa versão em cada medidor pelo USB: os que não têm a chave não atualizam pela internet.
-2. **A cada versão:** aumente `VERSAO_FW` no `.ino`, exporte o binário (Arduino IDE: *Sketch > Export Compiled Binary*) com um `config.h` sem nada de um medidor só (sem `CHAVE_FABRICA`), assine e publique:
+2. **A cada versão:** aumente `VERSAO_FW` no `.ino`, exporte o binário (Arduino IDE: *Sketch > Export Compiled Binary*) com um `config.h` sem nada de um medidor só (sem `CHAVE_FABRICA`) e com `ATUALIZACAO_BANCADA 0` (o `config.h` da bancada não serve: a assinatura da bancada é outra), assine e publique. O `assinar` recusa um binário que não tenha a versão informada dentro (o medidor baixaria a mesma versão para sempre):
    ```bash
    python tools/assinar_firmware.py assinar mwatt_pzem.ino.bin --versao 3.8.1 --chave ~/chaves-meterwatt/firmware-privada.pem
    docker compose cp mwatt_pzem.ino.bin app:/dados/ && docker compose cp mwatt_pzem.ino.bin.manifesto app:/dados/

@@ -85,6 +85,7 @@ class Config:
     senhas_vazadas: bool = False      # confere a senha nova no Pwned Passwords (k-anonimato); ligado em produção
     backup_manter: int = 14
     firmware_chave_publica: str | None = None   # base64 do DER da chave que confere o firmware (assinar_firmware.py)
+    firmware_bancada: bool = False              # só tools/bancada.py: versões de teste, com o texto assinado da bancada
     pareamento_fabrica: bool = False  # o 1º pareamento de cada id exige a chave de fábrica (medidores_fabrica)
     backup_horas: int = 24            # de quantas em quantas horas sai uma cópia
     # cópia FORA do servidor (remoto.py), num armazenamento compatível com S3
@@ -211,6 +212,8 @@ def carregar(env=None):
             problemas.append("MW_COOKIE_SEGURO não pode ser desligado")
         if email_modo != "smtp":
             problemas.append("os e-mails precisam sair por SMTP (MW_EMAIL_MODO=smtp)")
+        if _bool(env.get("MW_FIRMWARE_BANCADA"), False):
+            problemas.append("MW_FIRMWARE_BANCADA é só para a bancada (versões de teste do firmware)")
         if problemas:
             raise ConfiguracaoInvalida("Produção recusada: " + "; ".join(problemas) + ".")
     if email_modo not in ("arquivo", "smtp"):
@@ -351,6 +354,7 @@ def carregar(env=None):
         backup_horas=min(168, max(1, int(env.get("MW_BACKUP_HORAS", "24")))),
         pareamento_fabrica=_bool(env.get("MW_PAREAMENTO_FABRICA"), False),
         firmware_chave_publica=(env.get("MW_FIRMWARE_CHAVE_PUBLICA") or "").strip() or None,
+        firmware_bancada=_bool(env.get("MW_FIRMWARE_BANCADA"), False),
         backup_s3_endpoint=s3_endpoint,
         backup_s3_regiao=(env.get("MW_BACKUP_S3_REGIAO") or "us-east-1").strip(),
         backup_s3_bucket=bucket,

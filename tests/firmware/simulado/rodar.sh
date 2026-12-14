@@ -20,6 +20,16 @@ for permite in 0 1; do
     fi
   done
 done
+# Firmware gravado pela bancada (tools/bancada.py): atualização pela internet só de teste, por HTTP no computador.
+sed "s/#define ATUALIZACAO_BANCADA 0/#define ATUALIZACAO_BANCADA 1/" \
+  ../../../firmware/mwatt_pzem/config.example.h > "$tmp/config.h"
+python3 ../../../tools/bancada.py --cabecalho-teste "$tmp/chave_firmware_bancada.h"
+g++ -std=c++17 -Wall -Wextra -Wno-unused-parameter -Werror -DPERMITE=0 -I"$tmp" -I. -x c++ teste_leitura.cpp -o "$tmp/teste_bancada"
+if "$tmp/teste_bancada" > "$tmp/saida.txt"; then
+  echo "ok: teste_leitura (firmware da bancada) - $(tail -1 "$tmp/saida.txt")"
+else
+  echo "FALHOU: teste_leitura (firmware da bancada)"; grep FALHOU "$tmp/saida.txt" || true; falhou=1
+fi
 # Casa bifásica: dois PZEM no mesmo par de fios.
 sed "s/#define PZEM_ENDERECOS {0xF8}/#define PZEM_ENDERECOS {0x01, 0x02}/" \
   ../../../firmware/mwatt_pzem/config.example.h > "$tmp/config.h"

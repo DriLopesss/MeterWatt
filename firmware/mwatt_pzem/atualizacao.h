@@ -162,8 +162,11 @@ inline bool lerManifesto(const char* texto, Manifesto* m) {
 }
 
 // O texto que a equipe assina (e que o medidor confere).
-inline int textoAssinado(const Manifesto& m, char* saida, size_t tamanho) {
-  return snprintf(saida, tamanho, "meterwatt-firmware\n%s\n%lu\n%s\n", m.versao, (unsigned long)m.tamanho, m.sha256);
+// "bancada": o texto das versões de teste (tools/bancada.py). É outro texto de propósito: uma assinatura de teste
+// nunca confere num medidor de produção, mesmo que alguém troque as chaves por engano.
+inline int textoAssinado(const Manifesto& m, char* saida, size_t tamanho, bool bancada = false) {
+  return snprintf(saida, tamanho, "%s\n%s\n%lu\n%s\n", bancada ? "meterwatt-firmware-bancada" : "meterwatt-firmware",
+                  m.versao, (unsigned long)m.tamanho, m.sha256);
 }
 
 inline void paraHex(const uint8_t* dados, size_t n, char* saida) {

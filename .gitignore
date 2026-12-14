@@ -29,3 +29,5 @@ android/saida/
 infra/teste/certs/
 # Bancada (tools/bancada.py): senhas do MQTT e da rede de configuração desta máquina
 bancada/
+# Chave de TESTE da atualização pela internet na bancada (tools/bancada.py): só desta máquina
+firmware/mwatt_pzem/chave_firmware_bancada.h
