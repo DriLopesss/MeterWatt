@@ -50,12 +50,17 @@ def assinar_bytes(dados, versao, chave_privada):
     return manifesto(versao, len(dados), sha, assinatura.hex())
 
 
-def cabecalho_c(pem):
-    linhas = "".join(f'"{l}\\n"\n' for l in pem.strip().splitlines())
-    return ("/*\n * Chave PÚBLICA que confere as atualizações do firmware pela internet (atualizacao.h).\n"
+def cabecalho_c(ponto=None):
+    """O ponto público (0x04 || X || Y, 65 bytes), no formato que a API PSA e a mbedTLS importam direto."""
+    if ponto is None:
+        corpo, tem = ", ".join(["0"] * 65), "false"
+    else:
+        corpo, tem = ",\n    ".join(", ".join(f"0x{b:02x}" for b in ponto[i:i + 13]) for i in range(0, 65, 13)), "true"
+    return ("/*\n * Chave PÚBLICA que confere as atualizações do firmware pela internet (atualizacao.h), ECDSA P-256.\n"
             " * Gerada por tools/assinar_firmware.py gerar-chave. Não é segredo: pode ficar no repositório.\n"
-            " * Vazia = este firmware não atualiza pela internet (só pelo USB ou pelo Wi-Fi de casa).\n */\n"
-            f"#pragma once\n\nstatic const char CHAVE_FIRMWARE[] =\n{linhas};\n")
+            " * TEM_CHAVE_FIRMWARE false = este firmware não atualiza pela internet (só pelo USB ou pelo Wi-Fi de casa).\n */\n"
+            f"#pragma once\n#include <stdint.h>\n\nstatic const bool TEM_CHAVE_FIRMWARE = {tem};\n"
+            f"static const uint8_t CHAVE_FIRMWARE[65] = {{\n    {corpo}}};\n")
 
 
 def gerar_chave(pasta, forcar=False):
@@ -70,9 +75,9 @@ def gerar_chave(pasta, forcar=False):
         f.write(chave.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
                                     serialization.NoEncryption()))
     publica = chave.public_key()
-    pem = publica.public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo).decode()
+    ponto = publica.public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
     with open(CABECALHO, "w", encoding="utf-8") as f:
-        f.write(cabecalho_c(pem))
+        f.write(cabecalho_c(ponto))
     der = publica.public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
     print(f"Chave privada: {privada_caminho} (guarde com cópia, FORA do servidor; nunca no repositório)")
     print(f"Chave pública escrita em {os.path.relpath(CABECALHO, RAIZ)}")

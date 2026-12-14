@@ -64,24 +64,17 @@
 #include "atualizacao.h"
 #include "chave_firmware.h"
 #include <Update.h>
+#include <esp_idf_version.h>
 #include <esp_ota_ops.h>
-#include <mbedtls/base64.h>
-#include <mbedtls/pk.h>
-#include <mbedtls/sha256.h>
-#include <mbedtls/version.h>
+// Conferir a assinatura: o núcleo ESP32 com ESP-IDF 6 (mbedTLS 4) só tem a API PSA; os anteriores, a ECDSA da mbedTLS.
+#if ESP_IDF_VERSION_MAJOR >= 6
+#include <psa/crypto.h>
+#else
+#include <mbedtls/ecdsa.h>
+#include <mbedtls/ecp.h>
+#endif
 
 #define VERSAO_FW "3.8.0"
-
-// mbedTLS 3 (núcleo ESP32 3.x) tirou o "_ret" dos nomes do SHA-256 da versão 2 (núcleo 2.x).
-#if MBEDTLS_VERSION_NUMBER >= 0x03000000
-#define SHA_INICIO(c) mbedtls_sha256_starts((c), 0)
-#define SHA_PARTE(c, d, n) mbedtls_sha256_update((c), (d), (n))
-#define SHA_FIM(c, s) mbedtls_sha256_finish((c), (s))
-#else
-#define SHA_INICIO(c) mbedtls_sha256_starts_ret((c), 0)
-#define SHA_PARTE(c, d, n) mbedtls_sha256_update_ret((c), (d), (n))
-#define SHA_FIM(c, s) mbedtls_sha256_finish_ret((c), (s))
-#endif
 
 #ifndef USAR_PORTAL_WIFI
 #define USAR_PORTAL_WIFI 1
@@ -312,7 +305,7 @@ bool firmwareMarcadoBom = false;
 
 // Só com a chave pública gravada, a conexão criptografada (servidor na internet) e a senha própria (pareado).
 bool atualizacaoPossivel() {
-  return CHAVE_FIRMWARE[0] != '\0' && cfg.porta == 8883 && credencial::usarPropria(cred) && WiFi.status() == WL_CONNECTED;
+  return TEM_CHAVE_FIRMWARE && cfg.porta == 8883 && credencial::usarPropria(cred) && WiFi.status() == WL_CONNECTED;
 }
 
 bool lerLinhaHttp(WiFiClientSecure& c, char* buf, size_t tam, uint32_t prazo) {
@@ -342,13 +335,11 @@ int abrirPedidoHttps(WiFiClientSecure& c, const char* caminho, long* tamanho) {
   if (!c.connect(cfg.host, 443)) return -1;
   char credenciais[96];
   snprintf(credenciais, sizeof(credenciais), "%s:%s", idDispositivo, segredo);
-  unsigned char b64[140];
-  size_t n = 0;
-  if (mbedtls_base64_encode(b64, sizeof(b64) - 1, &n, (const unsigned char*)credenciais, strlen(credenciais)) != 0) {
+  char b64[140];
+  if (!atualizacao::base64(credenciais, b64, sizeof(b64))) {
     c.stop();
     return -1;
   }
-  b64[n] = '\0';
   c.printf("GET %s HTTP/1.1\r\nHost: %s\r\nAuthorization: Basic %s\r\nUser-Agent: MeterWatt/%s\r\nConnection: close\r\n\r\n",
            caminho, cfg.host, (const char*)b64, VERSAO_FW);
   char linha[160];
@@ -371,19 +362,42 @@ int abrirPedidoHttps(WiFiClientSecure& c, const char* caminho, long* tamanho) {
 bool assinaturaDoFirmwareConfere(const atualizacao::Manifesto& m) {
   char texto[160];
   atualizacao::textoAssinado(m, texto, sizeof(texto));
-  unsigned char resumo[32];
-  mbedtls_sha256_context sha;
-  mbedtls_sha256_init(&sha);
-  SHA_INICIO(&sha);
-  SHA_PARTE(&sha, (const unsigned char*)texto, strlen(texto));
-  SHA_FIM(&sha, resumo);
-  mbedtls_sha256_free(&sha);
-  mbedtls_pk_context chave;
-  mbedtls_pk_init(&chave);
-  int r = mbedtls_pk_parse_public_key(&chave, (const unsigned char*)CHAVE_FIRMWARE, strlen(CHAVE_FIRMWARE) + 1);
-  if (r == 0) r = mbedtls_pk_verify(&chave, MBEDTLS_MD_SHA256, resumo, sizeof(resumo), m.assinatura, m.tamAssinatura);
-  mbedtls_pk_free(&chave);
-  return r == 0;
+  uint8_t resumo[32], rs[64];
+  atualizacao::Sha256 sha;
+  atualizacao::sha256Inicio(&sha);
+  atualizacao::sha256Parte(&sha, (const uint8_t*)texto, strlen(texto));
+  atualizacao::sha256Fim(&sha, resumo);
+  if (!atualizacao::derParaRS(m.assinatura, m.tamAssinatura, rs)) return false;
+#if ESP_IDF_VERSION_MAJOR >= 6
+  if (psa_crypto_init() != PSA_SUCCESS) return false;
+  psa_key_attributes_t atributos = PSA_KEY_ATTRIBUTES_INIT;
+  psa_set_key_type(&atributos, PSA_KEY_TYPE_ECC_PUBLIC_KEY(PSA_ECC_FAMILY_SECP_R1));
+  psa_set_key_bits(&atributos, 256);
+  psa_set_key_usage_flags(&atributos, PSA_KEY_USAGE_VERIFY_HASH);
+  psa_set_key_algorithm(&atributos, PSA_ALG_ECDSA(PSA_ALG_SHA_256));
+  psa_key_id_t chave = 0;
+  if (psa_import_key(&atributos, CHAVE_FIRMWARE, sizeof(CHAVE_FIRMWARE), &chave) != PSA_SUCCESS) return false;
+  const psa_status_t r = psa_verify_hash(chave, PSA_ALG_ECDSA(PSA_ALG_SHA_256), resumo, sizeof(resumo), rs, sizeof(rs));
+  psa_destroy_key(chave);
+  return r == PSA_SUCCESS;
+#else
+  mbedtls_ecp_group grupo;
+  mbedtls_ecp_point ponto;
+  mbedtls_mpi r, s;
+  mbedtls_ecp_group_init(&grupo);
+  mbedtls_ecp_point_init(&ponto);
+  mbedtls_mpi_init(&r);
+  mbedtls_mpi_init(&s);
+  const bool ok = mbedtls_ecp_group_load(&grupo, MBEDTLS_ECP_DP_SECP256R1) == 0 &&
+                  mbedtls_ecp_point_read_binary(&grupo, &ponto, CHAVE_FIRMWARE, sizeof(CHAVE_FIRMWARE)) == 0 &&
+                  mbedtls_mpi_read_binary(&r, rs, 32) == 0 && mbedtls_mpi_read_binary(&s, rs + 32, 32) == 0 &&
+                  mbedtls_ecdsa_verify(&grupo, resumo, sizeof(resumo), &ponto, &r, &s) == 0;
+  mbedtls_mpi_free(&s);
+  mbedtls_mpi_free(&r);
+  mbedtls_ecp_point_free(&ponto);
+  mbedtls_ecp_group_free(&grupo);
+  return ok;
+#endif
 }
 
 // Baixa e grava na outra metade da memória. Só troca de firmware se tamanho e SHA-256 baterem com o manifesto.
@@ -401,9 +415,8 @@ bool baixarFirmware(const atualizacao::Manifesto& m) {
     c.stop();
     return false;
   }
-  mbedtls_sha256_context sha;
-  mbedtls_sha256_init(&sha);
-  SHA_INICIO(&sha);
+  atualizacao::Sha256 sha;
+  atualizacao::sha256Inicio(&sha);
   static uint8_t bloco[1024];
   uint32_t recebido = 0;
   uint32_t ultimoDado = millis();
@@ -420,7 +433,7 @@ bool baixarFirmware(const atualizacao::Manifesto& m) {
     if (pedir > m.tamanho - recebido) pedir = m.tamanho - recebido;
     const int lidos = c.read(bloco, pedir);
     if (lidos <= 0) continue;
-    SHA_PARTE(&sha, bloco, (size_t)lidos);
+    atualizacao::sha256Parte(&sha, bloco, (size_t)lidos);
     if (Update.write(bloco, (size_t)lidos) != (size_t)lidos) {
       gravou = false;
       break;
@@ -429,9 +442,8 @@ bool baixarFirmware(const atualizacao::Manifesto& m) {
     ultimoDado = millis();
   }
   c.stop();
-  unsigned char resumo[32];
-  SHA_FIM(&sha, resumo);
-  mbedtls_sha256_free(&sha);
+  uint8_t resumo[32];
+  atualizacao::sha256Fim(&sha, resumo);
   char hex[65];
   atualizacao::paraHex(resumo, sizeof(resumo), hex);
   if (!gravou || recebido != m.tamanho || strcmp(hex, m.sha256) != 0) {

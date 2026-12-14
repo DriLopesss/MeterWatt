@@ -1,11 +1,22 @@
 // Teste da atualização pela internet (atualizacao.h), sem ESP32.
 // A assinatura de exemplo foi feita por tools/assinar_firmware.py (Python, cryptography) e é conferida aqui pela
-// OpenSSL, do mesmo jeito que o medidor confere com a mbedTLS: SHA-256 do texto + ECDSA P-256 em DER.
+// OpenSSL do jeito que o medidor confere: o SHA-256 próprio do atualizacao.h, a assinatura convertida para r||s e
+// o ponto público cru (65 bytes) de chave_firmware.h, como a API PSA (ou a ECDSA da mbedTLS) recebe.
 // Rodar na raiz do repositório:
-//   g++ -std=c++11 -Wall -Wextra -Werror -o /tmp/teste_atualizacao tests/firmware/teste_atualizacao.cpp -lcrypto
+//   g++ -std=c++11 -Wall -Wextra -Werror -Wno-deprecated-declarations -o /tmp/teste_atualizacao
+//       tests/firmware/teste_atualizacao.cpp -lcrypto
 //   /tmp/teste_atualizacao
+#include <openssl/bn.h>
+#include <openssl/ec.h>
+#include <openssl/ecdsa.h>
 #include <openssl/evp.h>
+#include <openssl/obj_mac.h>
 #include <openssl/pem.h>
+#include <openssl/sha.h>
+
+#include <algorithm>
+#include <cstdlib>
+#include <vector>
 
 #include <cstdio>
 #include <cstring>
@@ -26,6 +37,13 @@ static const char CHAVE_PUBLICA[] =
 "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEjV1bb3BjB3ryCIQQEHQz8uGPOoLO\n"
 "qS06N+A8gy0j1NiMbBc8NCI1yARSbXMlEl6V3TzSYnGXIVgm3jnNg22xBA==\n"
 "-----END PUBLIC KEY-----\n";
+
+// O mesmo ponto público, cru (0x04 || X || Y), como tools/assinar_firmware.py grava em chave_firmware.h.
+static const uint8_t PONTO[65] = {
+    0x04, 0x8d, 0x5d, 0x5b, 0x6f, 0x70, 0x63, 0x07, 0x7a, 0xf2, 0x08, 0x84, 0x10, 0x10, 0x74, 0x33, 0xf2, 0xe1, 0x8f, 0x3a,
+    0x82, 0xce, 0xa9, 0x2d, 0x3a, 0x37, 0xe0, 0x3c, 0x83, 0x2d, 0x23, 0xd4, 0xd8, 0x8c, 0x6c, 0x17, 0x3c, 0x34, 0x22, 0x35,
+    0xc8, 0x04, 0x52, 0x6d, 0x73, 0x25, 0x12, 0x5e, 0x95, 0xdd, 0x3c, 0xd2, 0x62, 0x71, 0x97, 0x21, 0x58, 0x26, 0xde, 0x39,
+    0xcd, 0x83, 0x6d, 0xb1, 0x04};
 
 static const char MANIFESTO[] =
 "versao=3.8.1\n"
@@ -48,6 +66,29 @@ static bool confere_assinatura(const atualizacao::Manifesto& m) {
   return ok;
 }
 
+// Como o medidor: SHA-256 próprio do texto, assinatura em r||s e o ponto cru.
+static bool confere_como_o_medidor(const atualizacao::Manifesto& m) {
+  char texto[160];
+  atualizacao::textoAssinado(m, texto, sizeof(texto));
+  uint8_t resumo[32], rs[64];
+  atualizacao::Sha256 sha;
+  atualizacao::sha256Inicio(&sha);
+  atualizacao::sha256Parte(&sha, reinterpret_cast<const uint8_t*>(texto), std::strlen(texto));
+  atualizacao::sha256Fim(&sha, resumo);
+  if (!atualizacao::derParaRS(m.assinatura, m.tamAssinatura, rs)) return false;
+  EC_KEY* chave = EC_KEY_new_by_curve_name(NID_X9_62_prime256v1);
+  EC_POINT* ponto = EC_POINT_new(EC_KEY_get0_group(chave));
+  bool ok = EC_POINT_oct2point(EC_KEY_get0_group(chave), ponto, PONTO, sizeof(PONTO), nullptr) == 1 &&
+            EC_KEY_set_public_key(chave, ponto) == 1;
+  ECDSA_SIG* sig = ECDSA_SIG_new();
+  ECDSA_SIG_set0(sig, BN_bin2bn(rs, 32, nullptr), BN_bin2bn(rs + 32, 32, nullptr));
+  ok = ok && ECDSA_do_verify(resumo, 32, sig, chave) == 1;
+  ECDSA_SIG_free(sig);
+  EC_POINT_free(ponto);
+  EC_KEY_free(chave);
+  return ok;
+}
+
 int main() {
   using namespace atualizacao;
   // Versões: só aceita a maior; formato estrito.
@@ -61,6 +102,7 @@ int main() {
   CONFERE(std::strcmp(m.versao, "3.8.1") == 0 && m.tamanho == 1025 && m.tamAssinatura == 72);
   CONFERE(std::strcmp(m.caminho, "/api/firmware/arquivo/3.8.1") == 0);
   CONFERE(confere_assinatura(m));                                     // a assinatura do Python confere aqui
+  CONFERE(confere_como_o_medidor(m));                                 // e do jeito do medidor (SHA-256 próprio, r||s, ponto cru)
 
   // Qualquer campo mexido invalida a assinatura (ou o manifesto).
   Manifesto outro = m;
@@ -74,7 +116,54 @@ int main() {
   CONFERE(!confere_assinatura(outro));
   outro = m;
   outro.assinatura[10] ^= 1;
-  CONFERE(!confere_assinatura(outro));
+  CONFERE(!confere_assinatura(outro) && !confere_como_o_medidor(outro));
+  outro = m;
+  outro.tamanho = 1026;
+  CONFERE(!confere_como_o_medidor(outro));
+
+  // SHA-256 próprio igual ao da OpenSSL, em vários tamanhos e em pedaços (como chega pela rede).
+  for (size_t tam : {0, 1, 55, 56, 63, 64, 65, 1000, 70001}) {
+    std::vector<uint8_t> dados(tam);
+    for (size_t i = 0; i < tam; i++) dados[i] = (uint8_t)(std::rand() & 0xff);
+    uint8_t meu[32], deles[32];
+    atualizacao::Sha256 s;
+    atualizacao::sha256Inicio(&s);
+    for (size_t i = 0; i < tam;) {
+      const size_t parte = std::min(tam - i, (size_t)(1 + std::rand() % 700));
+      atualizacao::sha256Parte(&s, dados.data() + i, parte);
+      i += parte;
+    }
+    atualizacao::sha256Fim(&s, meu);
+    SHA256(dados.data(), tam, deles);
+    CONFERE(std::memcmp(meu, deles, 32) == 0);
+  }
+
+  // Base64 (RFC 4648).
+  char b64[64];
+  CONFERE(atualizacao::base64("", b64, sizeof(b64)) && std::strcmp(b64, "") == 0);
+  CONFERE(atualizacao::base64("f", b64, sizeof(b64)) && std::strcmp(b64, "Zg==") == 0);
+  CONFERE(atualizacao::base64("fo", b64, sizeof(b64)) && std::strcmp(b64, "Zm8=") == 0);
+  CONFERE(atualizacao::base64("foobar", b64, sizeof(b64)) && std::strcmp(b64, "Zm9vYmFy") == 0);
+  CONFERE(atualizacao::base64("mw-A1:\xff", b64, sizeof(b64)) && std::strcmp(b64, "bXctQTE6/w==") == 0);
+  CONFERE(!atualizacao::base64("foobar", b64, 8));                    // não cabe: recusa em vez de cortar
+
+  // DER -> r||s igual ao que a OpenSSL lê, e recusa DER quebrado.
+  uint8_t rs[64];
+  CONFERE(atualizacao::derParaRS(m.assinatura, m.tamAssinatura, rs));
+  const unsigned char* p = m.assinatura;
+  ECDSA_SIG* sig = d2i_ECDSA_SIG(nullptr, &p, (long)m.tamAssinatura);
+  uint8_t r_esperado[32], s_esperado[32];
+  BN_bn2binpad(ECDSA_SIG_get0_r(sig), r_esperado, 32);
+  BN_bn2binpad(ECDSA_SIG_get0_s(sig), s_esperado, 32);
+  ECDSA_SIG_free(sig);
+  CONFERE(std::memcmp(rs, r_esperado, 32) == 0 && std::memcmp(rs + 32, s_esperado, 32) == 0);
+  uint8_t quebrado[72];
+  std::memcpy(quebrado, m.assinatura, m.tamAssinatura);
+  quebrado[1] ^= 1;
+  CONFERE(!atualizacao::derParaRS(quebrado, m.tamAssinatura, rs));
+  CONFERE(!atualizacao::derParaRS(m.assinatura, m.tamAssinatura - 1, rs));
+  const uint8_t curto[] = {0x30, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x02};
+  CONFERE(atualizacao::derParaRS(curto, sizeof(curto), rs) && rs[31] == 1 && rs[63] == 2 && rs[0] == 0);
 
   // Manifesto mal formado é recusado inteiro.
   CONFERE(!lerManifesto("versao=3.8.1\ntamanho=10\n", &m));                                        // faltam campos

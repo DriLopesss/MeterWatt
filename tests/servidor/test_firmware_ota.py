@@ -163,7 +163,9 @@ def test_ferramenta_gera_chave_e_assina(tmp_path, monkeypatch, capsys):
     privada = tmp_path / "chaves" / "firmware-privada.pem"
     assert privada.exists() and (os.name == "nt" or oct(privada.stat().st_mode & 0o777) == "0o600")
     cabecalho = (tmp_path / "chave_firmware.h").read_text()
-    assert '"-----BEGIN PUBLIC KEY-----\\n"' in cabecalho and "PRIVATE" not in cabecalho
+    assert "TEM_CHAVE_FIRMWARE = true" in cabecalho and "PRIVATE" not in cabecalho
+    numeros = cabecalho.split("CHAVE_FIRMWARE[65] = {")[1].split("}")[0].replace("\n", "").split(",")
+    assert len(numeros) == 65 and numeros[0].strip() == "0x04"          # o ponto público cru: 0x04 || X || Y
     assert "MW_FIRMWARE_CHAVE_PUBLICA=" in saida
     with pytest.raises(SystemExit):
         assinar_firmware.main(["gerar-chave", str(tmp_path / "chaves")])          # não sobrescreve sem --forcar

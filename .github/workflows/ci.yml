@@ -69,14 +69,20 @@ jobs:
       - name: Atualização assinada (manifesto e assinatura conferida pela OpenSSL)
         run: |
           dpkg -s libssl-dev >/dev/null 2>&1 || (sudo apt-get update -q && sudo apt-get install -y -q libssl-dev)
-          g++ -std=c++11 -Wall -Wextra -Werror -o teste_atualizacao tests/firmware/teste_atualizacao.cpp -lcrypto
+          g++ -std=c++11 -Wall -Wextra -Werror -Wno-deprecated-declarations -o teste_atualizacao tests/firmware/teste_atualizacao.cpp -lcrypto
           ./teste_atualizacao
       - name: Firmware num ESP32 simulado
         run: bash tests/firmware/simulado/rodar.sh
 
   firmware:
-    name: Compilar firmware (ESP32)
+    # O núcleo mais novo (ESP-IDF 6, mbedTLS 4: só a API PSA) e o 3.2.1 (ESP-IDF 5.4, mbedTLS 3): a conferência da
+    # assinatura do firmware tem um caminho para cada um, e quem tem a Arduino IDE pode estar em qualquer dos dois.
+    name: Compilar firmware (ESP32${{ matrix.nucleo && format(', núcleo {0}', matrix.nucleo) || '' }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        nucleo: ["", "3.2.1"]
     steps:
       - uses: actions/checkout@v5
       # O config.h de verdade nunca vai para o GitHub. Para compilar, usa-se o de exemplo.
@@ -93,6 +99,7 @@ jobs:
           platforms: |
             - name: esp32:esp32
               source-url: https://espressif.github.io/arduino-esp32/package_esp32_index.json
+              ${{ matrix.nucleo && format('version: {0}', matrix.nucleo) || '' }}
           libraries: |
             - name: PubSubClient
             - name: WiFiManager
