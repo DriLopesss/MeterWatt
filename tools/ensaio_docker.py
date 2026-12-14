@@ -66,6 +66,11 @@ def esperar(condicao, segundos=60.0, intervalo=1.0):
     return None
 
 
+# Cria o bucket da cópia externa no S3 de mentira, de dentro do contêiner do app (com as mesmas variáveis dele).
+CRIAR_BUCKET = ("from meterwatt import config, remoto; c = config.carregar(); "
+                "remoto.cliente(c)._pedir('PUT', '', esperado=(200, 409))")
+
+
 def compose(*args, verificar=True, capturar=True, tempo=600):
     comando = ["docker", "compose", "-p", PROJETO, "-f", "docker-compose.yml", "-f", "teste/docker-compose.teste.yml", *args]
     r = subprocess.run(comando, cwd=INFRA, capture_output=capturar, text=True, timeout=tempo)
@@ -85,14 +90,17 @@ def criar_certificados():
     openssl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=MeterWatt ensaio Docker",
             "-keyout", c("ca-chave.pem"), "-out", c("ca.pem"),
             "-addext", "basicConstraints=critical,CA:TRUE", "-addext", "keyUsage=critical,keyCertSign,cRLSign")
-    openssl("req", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=correio", "-keyout", c("correio-chave.pem"), "-out", c("correio.csr"))
-    with open(c("ext"), "w") as f:
-        f.write("subjectAltName=DNS:correio\nkeyUsage=critical,digitalSignature,keyEncipherment\n"
-                "extendedKeyUsage=serverAuth\nbasicConstraints=CA:FALSE\n")
-    openssl("x509", "-req", "-in", c("correio.csr"), "-CA", c("ca.pem"), "-CAkey", c("ca-chave.pem"), "-CAcreateserial",
-            "-days", "2", "-extfile", c("ext"), "-out", c("correio.pem"))
-    for nome in ("ca.pem", "correio.pem", "correio-chave.pem"):
-        os.chmod(c(nome), 0o644)       # o contêiner do app roda com outro usuário; é só um teste
+    # O servidor de e-mail e o armazenamento S3 de mentira (cópia externa), cada um com o seu certificado.
+    for servidor in ("correio", "s3falso"):
+        openssl("req", "-newkey", "rsa:2048", "-nodes", "-subj", f"/CN={servidor}", "-keyout", c(f"{servidor}-chave.pem"),
+                "-out", c(f"{servidor}.csr"))
+        with open(c("ext"), "w") as f:
+            f.write(f"subjectAltName=DNS:{servidor}\nkeyUsage=critical,digitalSignature,keyEncipherment\n"
+                    "extendedKeyUsage=serverAuth\nbasicConstraints=CA:FALSE\n")
+        openssl("x509", "-req", "-in", c(f"{servidor}.csr"), "-CA", c("ca.pem"), "-CAkey", c("ca-chave.pem"), "-CAcreateserial",
+                "-days", "2", "-extfile", c("ext"), "-out", c(f"{servidor}.pem"))
+    for nome in ("ca.pem", "correio.pem", "correio-chave.pem", "s3falso.pem", "s3falso-chave.pem"):
+        os.chmod(c(nome), 0o644)       # os contêineres rodam com outros usuários; é só um teste
 
 
 def criar_env(admin, admin_senha, provisao, provisao_senha):
@@ -248,12 +256,19 @@ def main():
         passo("Porta 1883 fechada para fora do Docker", not aberta)
 
         # 5) Cópia de segurança e restauração dentro do contêiner.
-        r = compose("exec", "-T", "app", "python", "-m", "meterwatt", "--backup", verificar=False)
+        criado = esperar(lambda: compose("exec", "-T", "app", "python", "-c", CRIAR_BUCKET, verificar=False).returncode == 0, 120, 3)
+        passo("Armazenamento S3 de mentira no ar, com o bucket criado", criado)
+        r = r_backup = compose("exec", "-T", "app", "python", "-m", "meterwatt", "--backup", verificar=False)
         arquivo = re.search(r"(/dados/\S+\.mwbackup)", r.stdout + r.stderr)
         passo("Cópia de segurança cifrada tirada com o conjunto no ar", r.returncode == 0 and arquivo, (r.stdout + r.stderr).strip()[-160:])
         if arquivo:
             r = compose("exec", "-T", "app", "python", "-m", "meterwatt", "--restaurar", arquivo.group(1), verificar=False)
             passo("Cópia de segurança abre com a chave do .env", r.returncode == 0, (r.stdout + r.stderr).strip()[-160:])
+        enviada = "Enviada para fora: meterwatt/" in r_backup.stdout
+        passo("A cópia foi para o armazenamento externo (S3 com HTTPS)", enviada, (r_backup.stdout + r_backup.stderr).strip()[-200:])
+        r = compose("exec", "-T", "app", "python", "-m", "meterwatt", "--conferir-externo", verificar=False)
+        passo("Teste de restauração da cópia externa (baixa, decifra e confere)", r.returncode == 0 and "banco está inteiro" in r.stdout,
+              (r.stdout + r.stderr).strip()[-200:])
 
         # 6) Reinício: conta, sessão e medidor continuam; o medidor volta sozinho.
         compose("restart", tempo=300)

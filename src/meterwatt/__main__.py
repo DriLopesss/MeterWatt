@@ -14,12 +14,24 @@ import csv
 import logging
 import sys
 import threading
+import time
 
-from . import VERSAO, config, copia
+from . import VERSAO, config, copia, remoto
+
+
+def _enviar_para_fora(plataforma, arquivo, log):
+    if not plataforma.cfg.backup_s3_bucket:
+        return
+    try:
+        log.info("Cópia enviada para fora: %s", remoto.enviar(plataforma.cfg, arquivo))
+    except remoto.ErroRemoto as erro:
+        log.error("A cópia NÃO foi para fora: %s", erro)
+        plataforma.vigia.notar("backup_remoto_falhou")
 
 
 def _tarefas(plataforma, parar):
-    """A cada 5 minutos: avisos. A cada 15: limpeza de retenção. Uma vez por dia: cópia de segurança."""
+    """A cada 5 minutos: avisos. A cada 15: limpeza de retenção. Uma vez por dia: cópia de segurança e conferência do
+    banco (integridade, tamanho e idade da cópia, com aviso pelo vigia)."""
     log = logging.getLogger("meterwatt.tarefas")
     volta = 0
     while not parar.wait(5 * 60):
@@ -36,8 +48,18 @@ def _tarefas(plataforma, parar):
                 falta = plataforma.tarifas.bandeira_pendente()
                 if falta:
                     log.warning(falta)
-            if plataforma.cfg.backup_automatico and copia.precisa(plataforma.cfg):
-                log.info("Cópia de segurança gravada em %s", copia.fazer(plataforma.cfg))
+            if plataforma.cfg.backup_automatico and copia.precisa(plataforma.cfg, horas=plataforma.cfg.backup_horas):
+                arquivo = copia.fazer(plataforma.cfg)
+                log.info("Cópia de segurança gravada em %s", arquivo)
+                _enviar_para_fora(plataforma, arquivo, log)
+            if plataforma.cfg.backup_s3_bucket and remoto.precisa_conferir(plataforma.cfg):
+                try:                              # teste de restauração semanal, da cópia que está lá fora
+                    log.info("Cópia externa conferida: %s", remoto.conferir(plataforma.cfg))
+                except remoto.ErroRemoto as erro:
+                    log.error("Cópia externa NÃO conferiu: %s", erro)
+                    plataforma.vigia.notar("backup_remoto_falhou")
+            if volta % 288 == 1:                  # depois da cópia, para a primeira não contar como atrasada
+                plataforma.vigia.conferir_banco()
         except Exception:
             log.exception("Falha nas tarefas periódicas")
         finally:
@@ -51,6 +73,11 @@ def main(argv=None):
     ap.add_argument("--sem-mqtt", action="store_true", help="não conecta ao broker MQTT")
     ap.add_argument("--backup", action="store_true", help="tira uma cópia de segurança cifrada e sai")
     ap.add_argument("--restaurar", metavar="ARQUIVO", help="decifra uma cópia de segurança num arquivo novo e sai")
+    ap.add_argument("--backups-externos", action="store_true", help="lista as cópias no armazenamento externo (S3) e sai")
+    ap.add_argument("--restaurar-externo", metavar="NOME",
+                    help="baixa uma cópia do armazenamento externo, decifra num arquivo novo e sai ('ultimo' = a mais nova)")
+    ap.add_argument("--conferir-externo", action="store_true",
+                    help="teste de restauração: baixa a cópia externa mais nova, decifra e confere o banco, e sai")
     ap.add_argument("--lista-espera", action="store_true", help="imprime a lista de espera confirmada (CSV) e sai")
     ap.add_argument("--bandeira", nargs=2, metavar=("MES", "COR"),
                     help="registra a bandeira tarifária do mês que a ANEEL anunciou (ex.: 2026-12 amarela; "
@@ -85,10 +112,41 @@ def main(argv=None):
               f"com outro nome e renomeie esse arquivo para {cfg.arquivo_banco}.")
         return 0
 
+    if args.backups_externos or args.restaurar_externo or args.conferir_externo:
+        try:
+            if args.backups_externos:
+                for nome in remoto.listar(cfg):
+                    print(nome)
+            elif args.conferir_externo:
+                r = remoto.conferir(cfg)
+                print(f"Cópia externa {r['arquivo']} abriu com a chave e o banco está inteiro ({r['contas']} conta(s)).")
+            else:
+                nome = args.restaurar_externo
+                if nome == "ultimo":
+                    nomes = remoto.listar(cfg)
+                    if not nomes:
+                        raise remoto.ErroRemoto("nenhuma cópia no armazenamento externo")
+                    nome = nomes[-1]
+                destino = cfg.arquivo_banco + ".restaurado-" + time.strftime("%Y%m%d-%H%M%S")
+                r = remoto.baixar_e_restaurar(cfg, nome, destino)
+                print(f"Cópia {nome} aberta em {r['arquivo']} ({r['contas']} conta(s)). Para usar: pare o servidor, guarde o "
+                      f"banco atual com outro nome e renomeie esse arquivo para {cfg.arquivo_banco}.")
+        except (remoto.ErroRemoto, ValueError) as erro:
+            print(f"Cópia externa: {erro}", file=sys.stderr)
+            return 1
+        return 0
+
     from .plataforma import Plataforma
     plataforma = Plataforma(cfg)
     if args.backup:
-        print(f"Cópia de segurança gravada em {copia.fazer(cfg)}")
+        arquivo = copia.fazer(cfg)
+        print(f"Cópia de segurança gravada em {arquivo}")
+        if cfg.backup_s3_bucket:
+            try:
+                print(f"Enviada para fora: {remoto.enviar(cfg, arquivo)}")
+            except remoto.ErroRemoto as erro:
+                print(f"A cópia NÃO foi para fora: {erro}", file=sys.stderr)
+                return 1
         return 0
     if args.bandeira:
         try:

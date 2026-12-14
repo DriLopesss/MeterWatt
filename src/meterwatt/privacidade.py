@@ -222,6 +222,9 @@ class Privacidade:
                 (m["id"],)).fetchall()
             leituras = conn.execute(
                 "SELECT * FROM leituras WHERE medidor_id = ? ORDER BY instante", (m["id"],)).fetchall()
+            ultima = conn.execute("SELECT * FROM leituras_atuais WHERE medidor_id = ?", (m["id"],)).fetchone()
+            if ultima and (not leituras or ultima["instante"] > leituras[-1]["instante"]):
+                leituras = [*leituras, ultima]        # a mais nova, que ainda não entrou na média gravada
             saida["medidores"].append({
                 "id": m["id"], "apelido": m["apelido"], "pareado_em": self.p.iso(m["pareado_em"]),
                 "tipo_de_sensor": m["tipo"], "firmware": m["fw"],
@@ -279,7 +282,9 @@ class Privacidade:
             ids = [r["id"] for r in conn.execute("SELECT id FROM medidores WHERE usuario_id = ?", (uid,))]
             for mid in ids:
                 conn.execute("DELETE FROM leituras WHERE medidor_id = ?", (mid,))
+                conn.execute("DELETE FROM leituras_atuais WHERE medidor_id = ?", (mid,))
                 conn.execute("DELETE FROM consumo_5min WHERE medidor_id = ?", (mid,))
+                self.p.medidores.esquecer_leituras(mid)
                 self.p.qualidade.apagar(conn, mid)
                 conn.execute("UPDATE medidores SET contador_wh = NULL, potencia_anterior = NULL, fases = NULL, contadores_fases = NULL, "
                              "ultima_recuperacao = NULL WHERE id = ?", (mid,))
@@ -346,6 +351,7 @@ class Privacidade:
         with conn:
             apagados["leituras"] = conn.execute(
                 "DELETE FROM leituras WHERE instante < ?", (agora - c.retencao_bruta_horas * 3600,)).rowcount
+            conn.execute("DELETE FROM leituras_atuais WHERE instante < ?", (agora - c.retencao_bruta_horas * 3600,))
             com_historico_longo = [r["id"] for r in conn.execute("SELECT id FROM usuarios")
                                    if self.p.consentimento(conn, r["id"], "historico_longo")]
             limite_curto = agora - c.retencao_agregada_dias * 86400

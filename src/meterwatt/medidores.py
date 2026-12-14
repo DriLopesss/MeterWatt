@@ -5,6 +5,7 @@ Minimização (LGPD): só medidores pareados a uma conta que autorizou o tratame
 consumo têm leituras guardadas. Mensagem de aparelho desconhecido é descartada.
 """
 import json
+import threading
 import math
 import re
 import statistics
@@ -129,9 +130,35 @@ def _reais(kwh, tarifa, casas=2):
     return None if tarifa is None or kwh is None else round(kwh * tarifa, casas)
 
 
+CAMPOS_MEDIDOS = ("tensao_v", "corrente_a", "potencia_w", "potencia_va")
+
+
+class _Janela:
+    """As leituras de um medidor desde a última gravada no banco: vira uma linha só, com a média."""
+
+    def __init__(self):
+        self.n, self.somas, self.erro, self.ultima = 0, dict.fromkeys(CAMPOS_MEDIDOS, 0.0), None, None
+
+    def somar(self, valores):
+        self.n += 1
+        for campo in CAMPOS_MEDIDOS:
+            if valores[campo] is not None:
+                self.somas[campo] += valores[campo]
+        self.ultima = valores
+
+    def media(self):
+        linha = dict(self.ultima)
+        for campo in CAMPOS_MEDIDOS:
+            if linha[campo] is not None:
+                linha[campo] = round(self.somas[campo] / self.n, 3)
+        return linha
+
+
 class Medidores:
     def __init__(self, plataforma):
         self.p = plataforma
+        self._janelas = {}            # medidor -> (instante da última linha gravada, _Janela)
+        self._trava_janelas = threading.Lock()
         # Tentativas de pareamento por aparelho: dificulta adivinhar códigos.
         self.limite_pareamento = plataforma.limitador("pareamento", 10, 15 * 60)
         self.limite_atrasadas = plataforma.limitador("atrasadas", 120, 10 * 60)   # mensagens de minutos guardados, por medidor
@@ -295,9 +322,10 @@ class Medidores:
             with conn:
                 self.p.qualidade.ao_ler(conn, m, agora, uptime, fases_antes, fases, simulado)
                 conn.execute("UPDATE medidores SET uptime_s = ? WHERE id = ?", (uptime, mid))
-                conn.execute("INSERT INTO leituras (medidor_id, instante, sensor_ok, erro_sensor, rssi, simulado) "
-                             "VALUES (?, ?, 0, ?, ?, ?)", (mid, agora, texto_simples(dados.get("erro_sensor")) or "desconhecido",
-                                                          rssi, simulado))
+                self._guardar_leitura(conn, mid, agora, {
+                    "sensor_ok": 0, "erro_sensor": texto_simples(dados.get("erro_sensor")) or "desconhecido",
+                    "tensao_v": None, "corrente_a": None, "potencia_w": None, "potencia_va": None, "fp": None,
+                    "frequencia_hz": None, "rssi": rssi, "simulado": simulado})
                 conn.execute("UPDATE medidores SET ultima_mensagem = ?, ultima_gravacao = ?, status_mqtt = 'online', fw = ?, "
                              "potencia_anterior = NULL, fases = ? WHERE id = ?", (agora, agora, fw, guardar_fases, mid))
             return "sensor_sem_leitura"
@@ -350,9 +378,9 @@ class Medidores:
 
         balde = int(agora // BALDE_S * BALDE_S)
         with conn:
-            conn.execute("INSERT INTO leituras (medidor_id, instante, sensor_ok, tensao_v, corrente_a, potencia_w, potencia_va, "
-                         "fp, frequencia_hz, rssi, simulado) VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?)",
-                         (mid, agora, tensao, corrente, potencia, va, fp, freq, rssi, simulado))
+            self._guardar_leitura(conn, mid, agora, {
+                "sensor_ok": 1, "erro_sensor": None, "tensao_v": tensao, "corrente_a": corrente, "potencia_w": potencia,
+                "potencia_va": va, "fp": fp, "frequencia_hz": freq, "rssi": rssi, "simulado": simulado})
             conn.execute(
                 "INSERT INTO consumo_5min (medidor_id, inicio, n, soma_w, min_w, max_w, wh, simulado) VALUES (?, ?, 1, ?, ?, ?, ?, ?) "
                 "ON CONFLICT (medidor_id, inicio) DO UPDATE SET n = n + 1, soma_w = soma_w + excluded.soma_w, "
@@ -569,9 +597,39 @@ class Medidores:
         self.p.publicar(f"meterwatt/{mid}/comando", "despareado")
         self.esquecer(mid)
 
+    def _guardar_leitura(self, conn, mid, agora, valores):
+        """A leitura vai inteira para leituras_atuais (o "agora" do painel). Para as leituras detalhadas (gráfico de
+        2 horas, cópia dos dados), no máximo uma linha a cada MW_LEITURAS_INTERVALO_S, com a média do período: as
+        leituras com erro do sensor só viram linha se o período inteiro foi sem leitura boa."""
+        colunas = ("sensor_ok", "erro_sensor", "tensao_v", "corrente_a", "potencia_w", "potencia_va", "fp", "frequencia_hz",
+                   "rssi", "simulado")
+        conn.execute(f"INSERT OR REPLACE INTO leituras_atuais (medidor_id, instante, {', '.join(colunas)}) "
+                     f"VALUES (?, ?, {', '.join('?' * len(colunas))})", (mid, agora, *(valores[c] for c in colunas)))
+        with self._trava_janelas:
+            gravada_em, janela = self._janelas.get(mid, (None, None))
+            if janela is None:
+                janela = _Janela()
+            if valores["sensor_ok"]:
+                janela.somar(valores)
+            else:
+                janela.erro = valores
+            if gravada_em is not None and 0 <= agora - gravada_em < self.p.cfg.leituras_intervalo_s:
+                self._janelas[mid] = (gravada_em, janela)
+                return
+            linha = janela.media() if janela.n else janela.erro
+            self._janelas[mid] = (agora, _Janela())
+        conn.execute(f"INSERT INTO leituras (medidor_id, instante, {', '.join(colunas)}) VALUES (?, ?, {', '.join('?' * len(colunas))})",
+                     (mid, agora, *(linha[c] for c in colunas)))
+
+    def esquecer_leituras(self, mid):
+        with self._trava_janelas:
+            self._janelas.pop(mid, None)
+
     def esquecer(self, mid):
         """Depois que o medidor saiu de uma conta: apaga a senha dele no broker e o que havia na memória."""
         self.p.detetive.detectores.pop(mid, None)
+        with self._trava_janelas:
+            self._janelas.pop(mid, None)
         if self.p.credenciais:
             self.p.credenciais.remover(mid)
 
@@ -585,7 +643,7 @@ class Medidores:
         hoje = self.p.inicio_do_dia(agora)
         saida = []
         for m in conn.execute("SELECT * FROM medidores WHERE usuario_id = ? ORDER BY pareado_em", (uid,)).fetchall():
-            l = conn.execute("SELECT * FROM leituras WHERE medidor_id = ? ORDER BY instante DESC LIMIT 1", (m["id"],)).fetchone()
+            l = conn.execute("SELECT * FROM leituras_atuais WHERE medidor_id = ?", (m["id"],)).fetchone()
             idade = None if m["ultima_mensagem"] is None else max(0.0, agora - m["ultima_mensagem"])
             online = idade is not None and idade <= LIMITE_OFFLINE_S and m["status_mqtt"] != "offline"
             atual = l if (l is not None and agora - l["instante"] <= LIMITE_OFFLINE_S) else None

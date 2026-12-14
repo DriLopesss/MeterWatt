@@ -60,6 +60,8 @@ class Config:
     encarregado: str | None
     exigir_2fa: bool
     retencao_bruta_horas: int
+    leituras_intervalo_s: float
+    banco_alerta_mb: int
     retencao_agregada_dias: int
     retencao_agregada_longa_dias: int
     retencao_auditoria_dias: int
@@ -82,6 +84,16 @@ class Config:
     email_seguranca: str | None = None    # quem recebe avisos de falha de segurança (security.txt)
     senhas_vazadas: bool = False      # confere a senha nova no Pwned Passwords (k-anonimato); ligado em produção
     backup_manter: int = 14
+    backup_horas: int = 24            # de quantas em quantas horas sai uma cópia
+    # cópia FORA do servidor (remoto.py), num armazenamento compatível com S3
+    backup_s3_endpoint: str | None = None
+    backup_s3_regiao: str = "us-east-1"
+    backup_s3_bucket: str | None = None
+    backup_s3_prefixo: str = "meterwatt/"
+    backup_s3_chave_id: str | None = None
+    backup_s3_segredo: str | None = None
+    backup_s3_estilo: str = "caminho"
+    backup_s3_manter: int = 60
     # notificações no celular (Web Push): chave do servidor (VAPID) e contato que vai junto de cada envio
     vapid_chave_privada: str | None = None
     vapid_contato: str = "mailto:nao-responda@localhost"
@@ -262,6 +274,26 @@ def carregar(env=None):
         raise ConfiguracaoInvalida("MW_ANDROID_SHA256 precisa ter impressões SHA-256 no formato AA:BB:...:FF "
                                    "(32 pares), separadas por vírgula.")
 
+    bucket = (env.get("MW_BACKUP_S3_BUCKET") or "").strip() or None
+    s3_endpoint = (env.get("MW_BACKUP_S3_ENDPOINT") or "").strip() or None
+    s3_id, s3_segredo = env.get("MW_BACKUP_S3_CHAVE_ID") or None, env.get("MW_BACKUP_S3_SEGREDO") or None
+    s3_estilo = (env.get("MW_BACKUP_S3_ESTILO") or "caminho").strip()
+    prefixo = (env.get("MW_BACKUP_S3_PREFIXO") or "meterwatt/").strip().lstrip("/")
+    if prefixo and not prefixo.endswith("/"):
+        prefixo += "/"
+    if bucket:
+        if not (s3_endpoint and s3_id and s3_segredo):
+            raise ConfiguracaoInvalida("Com MW_BACKUP_S3_BUCKET, defina também MW_BACKUP_S3_ENDPOINT, MW_BACKUP_S3_CHAVE_ID e "
+                                       "MW_BACKUP_S3_SEGREDO.")
+        if not s3_endpoint.startswith("https://") and (producao or not s3_endpoint.startswith("http://")):
+            raise ConfiguracaoInvalida("MW_BACKUP_S3_ENDPOINT precisa começar com https:// (em produção, só https).")
+        if s3_estilo not in ("caminho", "virtual"):
+            raise ConfiguracaoInvalida("MW_BACKUP_S3_ESTILO precisa ser 'caminho' ou 'virtual'.")
+        if not re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]", bucket):
+            raise ConfiguracaoInvalida("MW_BACKUP_S3_BUCKET precisa ser um nome de bucket válido (letras minúsculas, números, - e .).")
+        if not chave:
+            raise ConfiguracaoInvalida("A cópia externa precisa da MW_CHAVE_CRIPTO: o arquivo sai cifrado com ela.")
+
     return Config(
         modo=modo,
         pasta_instancia=pasta,
@@ -292,6 +324,10 @@ def carregar(env=None):
         encarregado=env.get("MW_ENCARREGADO") or None,
         exigir_2fa=_bool(env.get("MW_EXIGIR_2FA"), False),
         retencao_bruta_horas=int(env.get("MW_RETENCAO_BRUTA_HORAS", "48")),
+        # De quanto em quanto tempo uma leitura detalhada vai para o banco (a média do período). O medidor manda a cada
+        # 1 s; guardar todas ocupava ~50 MB por medidor. O "agora" do painel continua ao vivo (leituras_atuais).
+        banco_alerta_mb=max(1, int(env.get("MW_BANCO_ALERTA_MB", "4096"))),
+        leituras_intervalo_s=min(60.0, max(1.0, float(env.get("MW_LEITURAS_INTERVALO_S", "10")))),
         retencao_agregada_dias=int(env.get("MW_RETENCAO_AGREGADA_DIAS", "90")),
         retencao_agregada_longa_dias=int(env.get("MW_RETENCAO_AGREGADA_LONGA_DIAS", "730")),
         retencao_auditoria_dias=int(env.get("MW_RETENCAO_AUDITORIA_DIAS", "180")),
@@ -310,6 +346,15 @@ def carregar(env=None):
         backup_automatico=_bool(env.get("MW_BACKUP_AUTOMATICO"), producao),
         senhas_vazadas=_bool(env.get("MW_SENHAS_VAZADAS"), producao),
         backup_manter=max(1, int(env.get("MW_BACKUP_MANTER", "14"))),
+        backup_horas=min(168, max(1, int(env.get("MW_BACKUP_HORAS", "24")))),
+        backup_s3_endpoint=s3_endpoint,
+        backup_s3_regiao=(env.get("MW_BACKUP_S3_REGIAO") or "us-east-1").strip(),
+        backup_s3_bucket=bucket,
+        backup_s3_prefixo=prefixo,
+        backup_s3_chave_id=s3_id,
+        backup_s3_segredo=s3_segredo,
+        backup_s3_estilo=s3_estilo,
+        backup_s3_manter=max(0, int(env.get("MW_BACKUP_S3_MANTER", "60"))),
         vapid_chave_privada=vapid or None,
         vapid_contato=contato,
         android_pacote=pacote,

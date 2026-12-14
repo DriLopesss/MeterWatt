@@ -2,6 +2,13 @@
 # Soma ao docker-compose.yml um servidor de e-mail de mentira, com STARTTLS e um certificado de uma
 # autoridade criada pelo teste, que o aplicativo passa a aceitar por SSL_CERT_FILE. NÃO use em produção.
 services:
+  # Armazenamento compatível com S3 de mentira (moto), com HTTPS da autoridade do teste: a cópia externa (remoto.py)
+  s3falso:
+    image: python:3.12-slim
+    command: ["sh", "-c", "pip install -q --root-user-action=ignore 'moto[server]==5.2.7' && moto_server -H 0.0.0.0 -p 5000 --ssl-cert /certs/s3falso.pem --ssl-key /certs/s3falso-chave.pem"]
+    volumes:
+      - ./teste/certs:/certs:ro
+
   correio:
     image: python:3.12-slim
     command: ["python", "/correio.py"]
@@ -15,11 +22,16 @@ services:
       MW_SMTP_HOST: correio
       MW_SMTP_PORTA: "2525"
       SSL_CERT_FILE: /certs-teste/ca.pem
+      MW_BACKUP_S3_ENDPOINT: https://s3falso:5000
+      MW_BACKUP_S3_BUCKET: copias-ensaio
+      MW_BACKUP_S3_CHAVE_ID: teste
+      MW_BACKUP_S3_SEGREDO: teste-segredo
     volumes:
       - ./teste/certs:/certs-teste:ro
     depends_on:
       - mosquitto
       - correio
+      - s3falso
 
 volumes:
   caixa:

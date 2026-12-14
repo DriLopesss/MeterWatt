@@ -86,3 +86,50 @@ def test_entrada_normal_nao_conta(cliente, plataforma):
     for _ in range(3):
         assert entrar(cliente).status_code == 200
     assert avisos(plataforma) == []
+
+
+def test_conferencia_do_banco_saudavel(plataforma):
+    achados = plataforma.vigia.conferir_banco()
+    assert achados["integro"] and achados["tamanho_mb"] >= 0
+    assert avisos(plataforma) == []
+
+
+def test_banco_grande_e_copia_atrasada(ambiente, relogio, tmp_path):
+    from meterwatt import config, copia
+    from meterwatt.mensageiro import MensageiroMemoria
+    from meterwatt.plataforma import Plataforma
+    cfg = config.carregar({**ambiente, "MW_BANCO_ALERTA_MB": "1", "MW_BACKUP_AUTOMATICO": "1",
+                           "MW_CHAVE_CRIPTO": config.gerar_chave()})
+    p = Plataforma(cfg, MensageiroMemoria(), relogio=relogio)
+    with p.db() as conn:                        # passa de 1 MB
+        conn.execute("CREATE TABLE enchimento (x BLOB)")
+        conn.executemany("INSERT INTO enchimento VALUES (?)", [(b"\0" * 100_000,)] * 15)
+    p.vigia.conferir_banco()
+    assert sorted(m["assunto"] for m in avisos(p)) == ["[MeterWatt] A cópia de segurança está atrasada",
+                                                       "[MeterWatt] O banco de dados está ficando grande"]
+    import os
+    arquivo = copia.fazer(cfg, relogio())
+    os.utime(arquivo, (relogio(), relogio()))     # o relógio dos testes não é o do arquivo
+    p.mensageiro.enviados.clear()
+    relogio.avancar(25 * 3600)
+    p.vigia.conferir_banco()                     # cópia com 25 h: não atrasada; banco grande avisa de novo (24 h)
+    assert [m["assunto"] for m in avisos(p)] == ["[MeterWatt] O banco de dados está ficando grande"]
+    relogio.avancar(48 * 3600)                   # agora a cópia tem 73 h (o limite é 3 vezes MW_BACKUP_HORAS, 24 h)
+    p.vigia.conferir_banco()
+    assert "[MeterWatt] A cópia de segurança está atrasada" in [m["assunto"] for m in avisos(p)]
+    p.fechar_conexao_da_thread()
+
+
+def test_banco_com_defeito_avisa(plataforma, monkeypatch):
+    class Falso:
+        def __init__(self, real):
+            self.real = real
+
+        def execute(self, sql, *a):
+            if "quick_check" in sql:
+                return type("R", (), {"fetchone": lambda self: ("*** in database main *** Page 7: btreeInitPage() returns error code 11",)})()
+            return self.real.execute(sql, *a)
+    real = plataforma.db()
+    monkeypatch.setattr(plataforma, "db", lambda: Falso(real))
+    assert plataforma.vigia.conferir_banco()["integro"] is False
+    assert [m["assunto"] for m in avisos(plataforma)] == ["[MeterWatt] O banco de dados tem um defeito"]

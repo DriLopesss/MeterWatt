@@ -28,7 +28,7 @@ def test_pareamento_e_leituras(cliente, plataforma, relogio):
     assert abs(m["kwh_hoje"] - 119 * 0.05 / 1000) < 1e-4   # a primeira leitura só marca o contador
     assert m["custo_hoje"] == round(m["kwh_hoje"] * 1.0, 2)
     h = cliente.get(f"/api/medidores/{mid}/historico?periodo=2h").get_json()
-    assert len(h["pontos"]) == 120 and h["unidade"] == "W"
+    assert len(h["pontos"]) == 12 and h["unidade"] == "W"      # 120 s de leituras, guardadas como a média de cada 10 s
     relogio.avancar(30)
     assert cliente.get("/api/medidores").get_json()["medidores"][0]["online"] is False
 

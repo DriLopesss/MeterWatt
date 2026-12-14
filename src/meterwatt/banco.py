@@ -444,6 +444,28 @@ MIGRACOES = [
     ALTER TABLE usuarios ADD COLUMN webauthn_id TEXT;
     ALTER TABLE sessoes ADD COLUMN metodo TEXT;
     """,
+    # 22: a última leitura de cada medidor, numa linha só (o "agora" do painel). As leituras detalhadas passam a ser
+    # guardadas como a média de cada MW_LEITURAS_INTERVALO_S (10 s), em vez de uma por segundo.
+    """
+    CREATE TABLE leituras_atuais (
+        medidor_id TEXT PRIMARY KEY REFERENCES medidores(id) ON DELETE CASCADE,
+        instante REAL NOT NULL,
+        sensor_ok INTEGER NOT NULL,
+        erro_sensor TEXT,
+        tensao_v REAL,
+        corrente_a REAL,
+        potencia_w REAL,
+        potencia_va REAL,
+        fp REAL,
+        frequencia_hz REAL,
+        rssi INTEGER,
+        simulado INTEGER NOT NULL DEFAULT 0
+    ) WITHOUT ROWID;
+    INSERT INTO leituras_atuais SELECT l.medidor_id, l.instante, l.sensor_ok, l.erro_sensor, l.tensao_v, l.corrente_a,
+        l.potencia_w, l.potencia_va, l.fp, l.frequencia_hz, l.rssi, l.simulado
+        FROM leituras l JOIN (SELECT medidor_id, MAX(instante) AS ultimo FROM leituras GROUP BY medidor_id) u
+        ON l.medidor_id = u.medidor_id AND l.instante = u.ultimo GROUP BY l.medidor_id;
+    """,
 ]
 
 

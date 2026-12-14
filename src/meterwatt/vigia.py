@@ -36,6 +36,20 @@ REGRAS = {
     "csp": (50, 15 * 60, "O navegador bloqueou scripts no site", (
         "Os navegadores mandaram {n} avisos de bloqueio da CSP em {janela}. Pode ser uma extensão de navegador, mas também "
         "uma tentativa de injetar script no site.\n\nO que olhar: as linhas \"CSP bloqueou\" do registro do servidor.")),
+    "banco_com_defeito": (1, 24 * 3600, "O banco de dados tem um defeito", (
+        "A conferência diária do banco (PRAGMA quick_check) encontrou um problema. O site pode continuar funcionando, "
+        "mas os dados correm risco.\n\nO que fazer: tire uma cópia agora (python -m meterwatt --backup), teste a restauração "
+        "da cópia mais nova e veja as linhas \"Banco:\" do registro do servidor.")),
+    "banco_grande": (1, 24 * 3600, "O banco de dados está ficando grande", (
+        "O arquivo do banco passou de MW_BANCO_ALERTA_MB. Confira o espaço livre no disco do servidor e o tamanho das cópias "
+        "de segurança.\n\nO que olhar: as linhas \"Banco:\" do registro do servidor (o tamanho de cada parte).")),
+    "backup_atrasado": (1, 24 * 3600, "A cópia de segurança está atrasada", (
+        "A cópia de segurança mais nova está mais velha do que deveria (ou não existe). Sem ela, um problema no servidor leva os "
+        "dados.\n\nO que olhar: as linhas \"Falha nas tarefas\" do registro e o espaço livre em disco.")),
+    "backup_remoto_falhou": (1, 6 * 3600, "A cópia de segurança não chegou ao armazenamento externo", (
+        "O envio da cópia para fora do servidor (ou o teste semanal de restauração dela) falhou. Enquanto isso, as cópias "
+        "só existem no próprio servidor.\n\nO que olhar: as linhas \"Cópia externa\" e \"NÃO foi para fora\" do registro "
+        "e o arquivo backup-remoto.json na pasta de dados (o último erro). Teste com: python -m meterwatt --conferir-externo")),
     "host": (200, 15 * 60, "Muitos pedidos com endereço desconhecido", (
         "Chegaram {n} pedidos com um nome de site desconhecido no cabeçalho Host em {janela} (todos recusados). Pode ser "
         "varredura automática ou tentativa de DNS rebinding.\n\nO que olhar: as linhas \"Host desconhecido\" do registro.")),
@@ -72,6 +86,37 @@ class Vigia:
         mensagem = (f"Aviso automático do servidor do MeterWatt ({self.p.cfg.url_publica}).\n\n{corpo}\n\n"
                     "Próximo aviso deste tipo: daqui a 6 horas, no mínimo.\n")
         self.p.enviar_email(para, f"[MeterWatt] {assunto}", mensagem)      # pela fila: não segura o pedido
+
+    def conferir_banco(self):
+        """Uma vez por dia (__main__.py): integridade, tamanho e idade da cópia de segurança. Devolve o que achou."""
+        import os
+        from . import copia
+        cfg = self.p.cfg
+        conn = self.p.db()
+        resultado = conn.execute("PRAGMA quick_check").fetchone()[0]
+        tamanho = sum(os.path.getsize(cfg.arquivo_banco + fim) for fim in ("", "-wal") if os.path.exists(cfg.arquivo_banco + fim))
+        idade = None
+        if cfg.backup_automatico:
+            copias = copia.listar(cfg)
+            idade = (self.p.agora() - os.path.getmtime(copias[-1])) / 3600 if copias else None
+        achados = {"integro": resultado == "ok", "tamanho_mb": round(tamanho / 1e6, 1),
+                   "copia_horas": None if idade is None else round(idade, 1)}
+        limite = max(36, cfg.backup_horas * 3)
+        log.info("Banco: %s", achados)
+        if resultado != "ok":
+            log.error("Banco: quick_check falhou: %s", str(resultado)[:300])
+            self.notar("banco_com_defeito")
+        if tamanho > cfg.banco_alerta_mb * 1e6:
+            self.notar("banco_grande")
+        if cfg.backup_automatico and (idade is None or idade > limite):
+            self.notar("backup_atrasado")
+        if cfg.backup_s3_bucket:
+            from . import remoto
+            envio = remoto.estado(cfg).get("ultimo_envio")
+            achados["copia_externa_horas"] = None if not envio else round((self.p.agora() - envio) / 3600, 1)
+            if not envio or self.p.agora() - envio > limite * 3600:
+                self.notar("backup_remoto_falhou")
+        return achados
 
     def esperar_envios(self, tempo=5):
         """Para os testes: espera os e-mails saírem."""

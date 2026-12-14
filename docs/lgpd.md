@@ -29,17 +29,18 @@ Cada decisão fica registrada com versão do texto, data e origem (cadastro ou p
 ## Minimização
 - Só medidor pareado a uma conta com autorização tem leitura guardada.
 - Endereço de rede guardado só até /24 (IPv4) ou /48 (IPv6); navegador só como "Chrome no Windows".
-- Leituras de segundo a segundo duram 48 h; depois ficam só totais de 5 em 5 minutos.
+- O medidor manda uma leitura por segundo, mas o banco guarda só a média de cada 10 segundos (`MW_LEITURAS_INTERVALO_S`) e a última leitura de cada medidor (o "agora" do painel). Essas médias duram 48 h; depois ficam só totais de 5 em 5 minutos. Menos detalhe guardado revela menos da rotina da casa.
 
 ## Retenção automática (roda a cada 15 min)
 | Dado | Prazo |
 |---|---|
-| Leituras detalhadas | 48 horas |
+| Leituras detalhadas (média de cada 10 s) e a última leitura | 48 horas |
 | Consumo de 5 em 5 min | 90 dias (730 com histórico longo) |
 | Atividade da conta | 180 dias [ADVOGADO: Marco Civil, art. 15, pede 6 meses de registros de acesso a aplicação] |
 | Conta sem e-mail confirmado | 7 dias |
 | Sessões, links e códigos vencidos | 1 dia depois de vencer |
 | Registro de exclusão (HMAC do e-mail + data) | indefinido [ADVOGADO: definir] |
+| Cópias de segurança (cifradas) | as `MW_BACKUP_MANTER` mais novas no servidor e as `MW_BACKUP_S3_MANTER` mais novas no armazenamento externo [ADVOGADO: uma conta excluída continua nas cópias até elas saírem; dizer isso na política] |
 
 ## O que entrou no bloco 4
 - **Avisos**: fazem parte do serviço autorizado em "dados de consumo". Vão por e-mail com totais (kWh e reais); cada tipo tem uma chave para desligar o e-mail. Avisos são apagados com o consumo e em 90 dias.

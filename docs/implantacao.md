@@ -34,6 +34,11 @@ Um servidor só, com três peças: o site (`app`), o servidor de mensagens dos m
    ```
    O Caddy pede o certificado HTTPS sozinho. O Mosquitto espera esse certificado aparecer e só então inicia (pode levar um minuto).
 5. Abra `https://SEU-DOMINIO`. Crie a sua conta e ative a verificação em duas etapas.
+   **Confira de fora**, do seu computador (não precisa ser o servidor):
+   ```bash
+   python tools/conferir_servidor.py SEU-DOMINIO --remetente DOMINIO-DO-EMAIL --dkim-seletor SELETOR
+   ```
+   Ele confere o HTTPS e o certificado, os cabeçalhos de segurança, a recusa de nomes estranhos (DNS rebinding), a 1883 fechada, a 8883 com TLS e recusando quem não tem senha, portas internas abertas por engano e os registros SPF, DMARC e DKIM do e-mail. Termina com "0 falha(s)" quando está tudo certo. Rode de novo depois de cada mudança no servidor.
 6. Em cada medidor (firmware 3.6 ou mais novo), na página de configuração: servidor = o domínio, **porta = 8883**, usuário e senha = os de `MW_MQTT_PROVISAO_*`. Depois, o código de pareamento. A partir daí o medidor passa a usar a senha só dele.
 
 ## Manutenção
@@ -42,10 +47,15 @@ Um servidor só, com três peças: o site (`app`), o servidor de mensagens dos m
   ```
   0 4 1 * * cd /caminho/MeterWatt/infra && docker compose restart mosquitto
   ```
-- **Backup:** o aplicativo grava uma cópia cifrada por dia em `/dados/backups` (as 14 mais novas). Isso protege contra erro e banco corrompido, **não** contra perder o servidor. Copie para fora todo dia, por exemplo:
+- **Backup:** o aplicativo grava uma cópia cifrada em `/dados/backups` a cada `MW_BACKUP_HORAS` (padrão 24; as `MW_BACKUP_MANTER` mais novas). Isso protege contra erro e banco corrompido, **não** contra perder o servidor.
+- **Cópia fora do servidor (obrigatória antes de ter clientes):** crie um bucket num armazenamento compatível com S3 e uma chave de acesso só dele, e preencha `MW_BACKUP_S3_*` no `.env` (o exemplo explica cada linha). A partir daí, cada cópia vai para lá **já cifrada** (o provedor não lê nada), o servidor confere o tamanho do lado de lá e, uma vez por semana, baixa a mais nova, decifra e confere o banco inteiro. Qualquer falha avisa `MW_EMAIL_SEGURANCA`. Comandos:
+  ```bash
+  docker compose exec app python -m meterwatt --backup              # tira uma cópia agora e envia
+  docker compose exec app python -m meterwatt --backups-externos    # lista o que está lá fora
+  docker compose exec app python -m meterwatt --conferir-externo    # teste de restauração da mais nova
+  docker compose exec app python -m meterwatt --restaurar-externo ultimo   # baixa e abre num arquivo novo
   ```
-  30 4 * * * docker compose -f /caminho/MeterWatt/infra/docker-compose.yml cp app:/dados/backups /caminho/backups-meterwatt && rclone sync /caminho/backups-meterwatt remoto:meterwatt
-  ```
+  Por que não o Litestream (que copia o banco a cada segundo): a versão atual (0.5) não cifra antes de enviar (só oferece a cifra do próprio provedor, que tem a chave), então o consumo de todas as casas ficaria legível para quem administra o armazenamento. Com `MW_BACKUP_HORAS=1`, o máximo que se perde é uma hora.
 - **Testar a restauração** (faça uma vez antes de ter clientes, e depois a cada alguns meses):
   ```bash
   docker compose exec app python -m meterwatt --restaurar /dados/backups/NOME.mwbackup

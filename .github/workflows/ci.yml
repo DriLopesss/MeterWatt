@@ -26,7 +26,7 @@ jobs:
       # Para testar a senha própria por medidor contra um broker de verdade
       - run: sudo apt-get update -q && sudo apt-get install -y -q mosquitto mosquitto-clients && sudo systemctl stop mosquitto
       # Pillow só nos testes: confere o tamanho dos ícones e das telas do app instalável
-      - run: pip install -r src/requirements.txt pytest pillow
+      - run: pip install -r src/requirements.txt pytest pillow "moto[server]==5.2.7"
       - run: python -m pytest tests -q
       - name: Ensaio geral (Mosquitto + servidor + dois medidores simulados)
         run: python tools/ensaio_completo.py
