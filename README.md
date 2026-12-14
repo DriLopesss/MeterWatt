@@ -166,7 +166,7 @@ Ele publica as mesmas mensagens do firmware, com uma casa de mentira (geladeira,
 ### 4. Firmware do PZEM
 1. Copie `firmware/mwatt_pzem/config.example.h` para `firmware/mwatt_pzem/config.h`. O `config.h` está no `.gitignore` e **nunca deve ir para o GitHub**.
 2. No `config.h`, troque a `SENHA_PORTAL` (de 8 a 63 caracteres). Os campos de MQTT servem só de ponto de partida.
-3. Na Arduino IDE, instale as bibliotecas **PubSubClient** e **WiFiManager** (de tzapu), selecione a placa **ESP32 Dev Module** e grave. O protocolo do PZEM está em `pzem_modbus.h`, sem biblioteca.
+3. Na Arduino IDE, instale as bibliotecas **PubSubClient** e **WiFiManager** (de tzapu), selecione a placa **ESP32 Dev Module**, em *Tools > Partition Scheme* escolha **Minimal SPIFFS (1.9MB APP with OTA/190KB SPIFFS)** e grave. (O esquema padrão deixa só 1,3 MB para o programa, e o firmware já passa de 90% disso: sem trocar, as próximas versões não cabem para atualizar pelo Wi-Fi ou pela internet. O esquema só muda pelo USB.) O protocolo do PZEM está em `pzem_modbus.h`, sem biblioteca.
 4. Abra o Monitor Serial em 115200. Cada leitura aparece em JSON.
 
 #### Configurar o Wi-Fi pelo celular (sem mexer no código)

@@ -49,7 +49,7 @@ Abra http://localhost:8000, crie uma conta e confirme pelo link que aparece na j
 
 ## 3. Gravar o ESP32 e parear (sem o PZEM)
 
-1. Na Arduino IDE, abra `firmware\mwatt_pzem\mwatt_pzem.ino` (nunca o da pasta `firmware\legado`, que é do ACS712 e não cria a rede `MeterWatt-XXXX`), escolha **ESP32 Dev Module** e a porta COM, e grave.
+1. Na Arduino IDE, abra `firmware\mwatt_pzem\mwatt_pzem.ino` (nunca o da pasta `firmware\legado`, que é do ACS712 e não cria a rede `MeterWatt-XXXX`), escolha **ESP32 Dev Module**, em *Tools > Partition Scheme* **Minimal SPIFFS (1.9MB APP with OTA/190KB SPIFFS)**, a porta COM, e grave.
    Se travar em `Connecting....`, segure o botão **BOOT** da placa.
 2. Serial Monitor em **115200**: aparece `MeterWatt v3.8.0` e a rede `MeterWatt-XXXX`.
 3. No site: **Medidores → Adicionar medidor**. Deixe o código na tela.

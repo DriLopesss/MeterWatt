@@ -83,6 +83,8 @@ Os medidores perguntam ao servidor, a cada 6 horas, se há versão nova, e só i
    ```
 3. Comece com 10% dos medidores. Confira em `--firmwares` quantos já estão na versão nova e se continuam mandando leituras; depois `--percentual-firmware 3.8.1 100`. Deu problema: `--retirar-firmware 3.8.1` (para de oferecer na hora) e publique uma 3.8.2 corrigida, porque **um medidor nunca volta para uma versão menor**.
 
+Antes de instalar medidores nas casas, grave todos com o esquema de partições **Minimal SPIFFS (1.9MB APP with OTA)** (README): no esquema padrão o firmware 3.8 já usa 94% do espaço, e o esquema só muda pelo USB.
+
 Limites honestos: durante o download (um ou dois minutos) o medidor para de medir e de mandar. O núcleo Arduino do ESP32 não tem, por padrão, a volta automática para a versão anterior se a nova não ligar: por isso o envio escalonado e o teste na bancada antes de publicar. Só funciona com o medidor na porta 8883 (servidor na internet) e com a senha própria (pareado).
 
 ## Mercado Pago (quando forem testar a cobrança)
