@@ -88,6 +88,12 @@ def main(argv=None):
     ap.add_argument("--lote", help="com --fabricar: nome do lote (ex.: 2027-01)")
     ap.add_argument("--refazer", action="store_true", help="com --fabricar: gera outra chave para um id já cadastrado")
     ap.add_argument("--medidores-fabrica", action="store_true", help="lista os medidores cadastrados na fábrica e sai")
+    ap.add_argument("--publicar-firmware", nargs=2, metavar=("BINARIO", "MANIFESTO"),
+                    help="publica uma versão assinada do firmware (tools/assinar_firmware.py) e sai")
+    ap.add_argument("--percentual", type=int, default=10, help="com --publicar-firmware: para quantos %% dos medidores (padrão 10)")
+    ap.add_argument("--percentual-firmware", nargs=2, metavar=("VERSAO", "PERCENTUAL"), help="muda o percentual de uma versão e sai")
+    ap.add_argument("--retirar-firmware", metavar="VERSAO", help="para de oferecer uma versão (os que já instalaram ficam nela) e sai")
+    ap.add_argument("--firmwares", action="store_true", help="lista as versões publicadas e sai")
     args = ap.parse_args(argv)
     if args.gerar_chave:
         print(config.gerar_chave())
@@ -177,6 +183,25 @@ def main(argv=None):
             print(f'{mid}  #define CHAVE_FABRICA "{chave}"')
         if not cfg.pareamento_fabrica:
             print("# Atenção: MW_PAREAMENTO_FABRICA está desligado; ids cadastrados exigem a chave, os outros não.")
+        return 0
+    if args.publicar_firmware or args.percentual_firmware or args.retirar_firmware or args.firmwares:
+        try:
+            if args.publicar_firmware:
+                versao = plataforma.firmware.publicar(*args.publicar_firmware, percentual=args.percentual)
+                print(f"Versão {versao} publicada para {args.percentual}% dos medidores. Eles perguntam a cada 6 horas.")
+            elif args.percentual_firmware:
+                plataforma.firmware.mudar_percentual(args.percentual_firmware[0], args.percentual_firmware[1])
+                print(f"Versão {args.percentual_firmware[0]}: agora para {args.percentual_firmware[1]}% dos medidores.")
+            elif args.retirar_firmware:
+                plataforma.firmware.retirar(args.retirar_firmware)
+                print(f"Versão {args.retirar_firmware} retirada: não é mais oferecida.")
+            else:
+                for f in plataforma.firmware.listar():
+                    print(f"{f['versao']}  {f['tamanho']} bytes  {f['percentual']}%  publicada {f['publicado_em']}  "
+                          f"{'RETIRADA' if f['retirado'] else 'ativa'}  {f['medidores_com_ela']} medidor(es) nela")
+        except (ValueError, OSError) as erro:
+            print(erro, file=sys.stderr)
+            return 2
         return 0
     if args.medidores_fabrica:
         for m in plataforma.medidores.lista_de_fabrica():

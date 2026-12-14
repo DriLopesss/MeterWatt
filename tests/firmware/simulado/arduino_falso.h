@@ -143,7 +143,20 @@ struct WiFiManager {
 };
 struct Client {};
 struct WiFiClient : Client {};
-struct WiFiClientSecure : Client { const char* ca = nullptr; void setCACert(const char* c) { ca = c; } };
+struct WiFiClientSecure : Client {
+  const char* ca = nullptr;
+  void setCACert(const char* c) { ca = c; }
+  // Sem servidor HTTPS no simulado: toda conexão falha (a atualização pela internet é testada à parte).
+  static int conexoesHttps;
+  bool connect(const char*, int) { conexoesHttps++; return false; }
+  void printf(const char*, ...) {}
+  int available() { return 0; }
+  int read() { return -1; }
+  int read(uint8_t*, size_t) { return 0; }
+  bool connected() { return false; }
+  void stop() {}
+};
+int WiFiClientSecure::conexoesHttps = 0;
 struct Publicacao { std::string topico, corpo; bool retido; };
 static std::vector<Publicacao> publicadas;
 static std::vector<std::string> assinados;

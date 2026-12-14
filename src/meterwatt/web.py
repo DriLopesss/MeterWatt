@@ -20,7 +20,7 @@ import re
 from datetime import datetime, timezone
 from urllib.parse import urlparse
 
-from flask import Flask, Response, g, jsonify, request, send_from_directory
+from flask import Flask, Response, g, jsonify, request, send_file, send_from_directory
 from werkzeug.exceptions import HTTPException
 
 from . import VERSAO
@@ -314,6 +314,37 @@ def criar_app(plataforma):
                  f"Canonical: {cfg.url_publica}/.well-known/security.txt\n"
                  "Policy: https://github.com/DriLopesss/MeterWatt/blob/main/SECURITY.md\n")
         return Response(texto, mimetype="text/plain")
+
+    # ------------------------------------------------------------ firmware pela internet (firmware.py)
+    # Só para medidores pareados, com o id e a senha própria (HTTP Basic). Nada de sessão nem de cookie.
+
+    def medidor_autenticado():
+        mid = plataforma.firmware.autenticar(request.headers.get("Authorization"), ip())
+        if not mid:
+            return None, Response("Entre com o id e a senha própria do medidor.", status=401, mimetype="text/plain",
+                                  headers={"WWW-Authenticate": 'Basic realm="medidor"'})
+        return mid, None
+
+    @app.get("/api/firmware/novidade")
+    def firmware_novidade():
+        mid, recusa = medidor_autenticado()
+        if recusa:
+            return recusa
+        texto = plataforma.firmware.novidade(mid, request.args.get("fw", "")[:16])
+        if not texto:
+            return Response(status=204)
+        return Response(texto, mimetype="text/plain")
+
+    @app.get("/api/firmware/arquivo/<versao>")
+    def firmware_arquivo(versao):
+        mid, recusa = medidor_autenticado()
+        if recusa:
+            return recusa
+        caminho = plataforma.firmware.arquivo(mid, versao)
+        if not caminho:
+            return Response("Versão não disponível para este medidor.", status=404, mimetype="text/plain")
+        log.info("Firmware %s entregue para %s", versao, mid)
+        return send_file(caminho, mimetype="application/octet-stream", conditional=False, max_age=0)
 
     # ------------------------------------------------------------ relatórios de violação da CSP
 

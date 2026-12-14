@@ -71,6 +71,20 @@ Um servidor só, com três peças: o site (`app`), o servidor de mensagens dos m
 - **Trocar a senha de provisão:** mude no `.env`, e no broker rode
   `docker compose exec mosquitto mosquitto_ctrl -u $MQTT_USUARIO -P 'SENHA' dynsec setClientPassword pareamento 'NOVA'`.
 
+## Atualizar o firmware dos medidores pela internet (firmware 3.8 ou mais novo)
+Os medidores perguntam ao servidor, a cada 6 horas, se há versão nova, e só instalam uma versão **assinada pela equipe**, mais nova que a atual, conferindo tamanho e SHA-256 do arquivo. A chave que assina fica **fora do servidor**: quem invadir o servidor não consegue mandar firmware para os medidores.
+
+1. **Uma vez só:** `python tools/assinar_firmware.py gerar-chave ~/chaves-meterwatt`. Guarde a `firmware-privada.pem` com cópia (pendrive ou gerenciador de senhas), nunca no repositório nem no servidor. A pública vai sozinha para `firmware/mwatt_pzem/chave_firmware.h` (commit dela) e a linha `MW_FIRMWARE_CHAVE_PUBLICA=...` vai no `.env`. Grave essa versão em cada medidor pelo USB: os que não têm a chave não atualizam pela internet.
+2. **A cada versão:** aumente `VERSAO_FW` no `.ino`, exporte o binário (Arduino IDE: *Sketch > Export Compiled Binary*) com um `config.h` sem nada de um medidor só (sem `CHAVE_FABRICA`), assine e publique:
+   ```bash
+   python tools/assinar_firmware.py assinar mwatt_pzem.ino.bin --versao 3.8.1 --chave ~/chaves-meterwatt/firmware-privada.pem
+   docker compose cp mwatt_pzem.ino.bin app:/dados/ && docker compose cp mwatt_pzem.ino.bin.manifesto app:/dados/
+   docker compose exec app python -m meterwatt --publicar-firmware /dados/mwatt_pzem.ino.bin /dados/mwatt_pzem.ino.bin.manifesto --percentual 10
+   ```
+3. Comece com 10% dos medidores. Confira em `--firmwares` quantos já estão na versão nova e se continuam mandando leituras; depois `--percentual-firmware 3.8.1 100`. Deu problema: `--retirar-firmware 3.8.1` (para de oferecer na hora) e publique uma 3.8.2 corrigida, porque **um medidor nunca volta para uma versão menor**.
+
+Limites honestos: durante o download (um ou dois minutos) o medidor para de medir e de mandar. O núcleo Arduino do ESP32 não tem, por padrão, a volta automática para a versão anterior se a nova não ligar: por isso o envio escalonado e o teste na bancada antes de publicar. Só funciona com o medidor na porta 8883 (servidor na internet) e com a senha própria (pareado).
+
 ## Mercado Pago (quando forem testar a cobrança)
 1. Crie um aplicativo em mercadopago.com.br/developers e pegue as **credenciais de teste**.
 2. Em Webhooks, cadastre `https://SEU-DOMINIO/api/pagamentos/webhook/mercadopago` com o evento de assinaturas (*subscription_preapproval*) e copie a **assinatura secreta**.

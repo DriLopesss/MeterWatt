@@ -51,7 +51,7 @@ Abra http://localhost:8000, crie uma conta e confirme pelo link que aparece na j
 
 1. Na Arduino IDE, abra `firmware\mwatt_pzem\mwatt_pzem.ino` (nunca o da pasta `firmware\legado`, que é do ACS712 e não cria a rede `MeterWatt-XXXX`), escolha **ESP32 Dev Module** e a porta COM, e grave.
    Se travar em `Connecting....`, segure o botão **BOOT** da placa.
-2. Serial Monitor em **115200**: aparece `MeterWatt v3.7.0` e a rede `MeterWatt-XXXX`.
+2. Serial Monitor em **115200**: aparece `MeterWatt v3.8.0` e a rede `MeterWatt-XXXX`.
 3. No site: **Medidores → Adicionar medidor**. Deixe o código na tela.
 4. No celular, entre na rede `MeterWatt-XXXX` (a senha aparece na janela do `bancada.py`), toque em
    **Configure WiFi**, escolha o Wi-Fi da casa (o mesmo do computador), deixe a **Senha MQTT em branco**
@@ -95,7 +95,7 @@ O eletricista liga os bornes de tensão (com disjuntor ou fusível próprio) e p
 
 | O que aparece | O que fazer |
 |---|---|
-| A rede `MeterWatt-XXXX` não aparece | Firmware errado gravado (confira `MeterWatt v3.7.0` no Serial Monitor) ou Wi-Fi antigo salvo na placa: aperte o BOOT rapidinho; se não abrir, segure 6 s |
+| A rede `MeterWatt-XXXX` não aparece | Firmware errado gravado (confira `MeterWatt v3.8.0` no Serial Monitor) ou Wi-Fi antigo salvo na placa: aperte o BOOT rapidinho; se não abrir, segure 6 s |
 | Nenhuma porta COM | Troque o cabo; instale o driver CP210x ou CH340 |
 | `[broker] RECUSOU` | A senha MQTT do medidor não é a desta máquina (gravado em outro computador?): grave o ESP32 de novo com o `config.h` daqui |
 | "A porta 1883 já está em uso" | Mosquitto antigo aberto: `Get-Process mosquitto -ErrorAction SilentlyContinue \| Stop-Process -Force` (ou `net stop mosquitto` como administrador) |

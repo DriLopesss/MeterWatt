@@ -188,6 +188,9 @@ Para usar o jeito antigo, com o Wi-Fi escrito no `config.h`, coloque `USAR_PORTA
 
 Se a atualização falhar no meio, o ESP32 continua com o firmware anterior. Mesmo assim, não desligue a placa durante a gravação.
 
+#### Atualizar pela internet (medidores instalados, firmware 3.8+)
+Com o servidor na internet (porta 8883), cada medidor pergunta a cada 6 horas se há versão nova e só instala uma versão **assinada pela equipe** e mais nova que a dele. Passo a passo (gerar a chave, assinar, publicar para poucos e depois para todos) em [`docs/implantacao.md`](docs/implantacao.md#atualizar-o-firmware-dos-medidores-pela-internet-firmware-38-ou-mais-novo).
+
 ### Bancada em um comando
 Na raiz do repositório, com o Mosquitto instalado:
 

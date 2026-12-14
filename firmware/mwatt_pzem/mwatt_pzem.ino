@@ -61,8 +61,27 @@
 #include "ajustes.h"
 #include "pareamento.h"
 #include "ca_raiz.h"
+#include "atualizacao.h"
+#include "chave_firmware.h"
+#include <Update.h>
+#include <esp_ota_ops.h>
+#include <mbedtls/base64.h>
+#include <mbedtls/pk.h>
+#include <mbedtls/sha256.h>
+#include <mbedtls/version.h>
 
-#define VERSAO_FW "3.7.0"
+#define VERSAO_FW "3.8.0"
+
+// mbedTLS 3 (núcleo ESP32 3.x) tirou o "_ret" dos nomes do SHA-256 da versão 2 (núcleo 2.x).
+#if MBEDTLS_VERSION_NUMBER >= 0x03000000
+#define SHA_INICIO(c) mbedtls_sha256_starts((c), 0)
+#define SHA_PARTE(c, d, n) mbedtls_sha256_update((c), (d), (n))
+#define SHA_FIM(c, s) mbedtls_sha256_finish((c), (s))
+#else
+#define SHA_INICIO(c) mbedtls_sha256_starts_ret((c), 0)
+#define SHA_PARTE(c, d, n) mbedtls_sha256_update_ret((c), (d), (n))
+#define SHA_FIM(c, s) mbedtls_sha256_finish_ret((c), (s))
+#endif
 
 #ifndef USAR_PORTAL_WIFI
 #define USAR_PORTAL_WIFI 1
@@ -284,6 +303,210 @@ void atenderSerial() {
   }
 }
 
+// ------------------------------------------------------------- atualização pela internet (atualizacao.h)
+
+bool atualizacaoJaVerificada = false;
+uint32_t ultimaVerificacaoAtualizacao = 0;
+bool pedidoVerificarAtualizacao = false;
+bool firmwareMarcadoBom = false;
+
+// Só com a chave pública gravada, a conexão criptografada (servidor na internet) e a senha própria (pareado).
+bool atualizacaoPossivel() {
+  return CHAVE_FIRMWARE[0] != '\0' && cfg.porta == 8883 && credencial::usarPropria(cred) && WiFi.status() == WL_CONNECTED;
+}
+
+bool lerLinhaHttp(WiFiClientSecure& c, char* buf, size_t tam, uint32_t prazo) {
+  size_t n = 0;
+  while ((int32_t)(prazo - millis()) > 0) {
+    if (!c.available()) {
+      if (!c.connected()) return false;
+      delay(5);
+      continue;
+    }
+    const char ch = (char)c.read();
+    if (ch == '\n') {
+      if (n && buf[n - 1] == '\r') n--;
+      buf[n] = '\0';
+      return true;
+    }
+    if (n + 1 < tam) buf[n++] = ch;
+  }
+  return false;
+}
+
+// GET https://<servidor>:443<caminho>, entrando com o id e a senha própria. Devolve o status (-1 sem resposta)
+// e o Content-Length em *tamanho (-1 sem ele). Deixa a conexão aberta no corpo da resposta.
+int abrirPedidoHttps(WiFiClientSecure& c, const char* caminho, long* tamanho) {
+  *tamanho = -1;
+  c.setCACert(CA_RAIZ);
+  if (!c.connect(cfg.host, 443)) return -1;
+  char credenciais[96];
+  snprintf(credenciais, sizeof(credenciais), "%s:%s", idDispositivo, segredo);
+  unsigned char b64[140];
+  size_t n = 0;
+  if (mbedtls_base64_encode(b64, sizeof(b64) - 1, &n, (const unsigned char*)credenciais, strlen(credenciais)) != 0) {
+    c.stop();
+    return -1;
+  }
+  b64[n] = '\0';
+  c.printf("GET %s HTTP/1.1\r\nHost: %s\r\nAuthorization: Basic %s\r\nUser-Agent: MeterWatt/%s\r\nConnection: close\r\n\r\n",
+           caminho, cfg.host, (const char*)b64, VERSAO_FW);
+  char linha[160];
+  const uint32_t prazo = millis() + 20000;
+  if (!lerLinhaHttp(c, linha, sizeof(linha), prazo)) {
+    c.stop();
+    return -1;
+  }
+  const int status = atualizacao::lerStatus(linha);
+  while (lerLinhaHttp(c, linha, sizeof(linha), prazo)) {
+    if (linha[0] == '\0') return status;      // fim dos cabeçalhos
+    const long t = atualizacao::lerTamanhoDoCabecalho(linha);
+    if (t >= 0) *tamanho = t;
+  }
+  c.stop();
+  return -1;
+}
+
+// A assinatura ECDSA P-256 do texto do manifesto, com a chave pública de chave_firmware.h.
+bool assinaturaDoFirmwareConfere(const atualizacao::Manifesto& m) {
+  char texto[160];
+  atualizacao::textoAssinado(m, texto, sizeof(texto));
+  unsigned char resumo[32];
+  mbedtls_sha256_context sha;
+  mbedtls_sha256_init(&sha);
+  SHA_INICIO(&sha);
+  SHA_PARTE(&sha, (const unsigned char*)texto, strlen(texto));
+  SHA_FIM(&sha, resumo);
+  mbedtls_sha256_free(&sha);
+  mbedtls_pk_context chave;
+  mbedtls_pk_init(&chave);
+  int r = mbedtls_pk_parse_public_key(&chave, (const unsigned char*)CHAVE_FIRMWARE, strlen(CHAVE_FIRMWARE) + 1);
+  if (r == 0) r = mbedtls_pk_verify(&chave, MBEDTLS_MD_SHA256, resumo, sizeof(resumo), m.assinatura, m.tamAssinatura);
+  mbedtls_pk_free(&chave);
+  return r == 0;
+}
+
+// Baixa e grava na outra metade da memória. Só troca de firmware se tamanho e SHA-256 baterem com o manifesto.
+bool baixarFirmware(const atualizacao::Manifesto& m) {
+  WiFiClientSecure c;
+  long tamanho = -1;
+  const int status = abrirPedidoHttps(c, m.caminho, &tamanho);
+  if (status != 200 || tamanho != (long)m.tamanho) {
+    Serial.printf("Atualizacao: o arquivo nao veio (resposta %d, %ld bytes).\n", status, tamanho);
+    c.stop();
+    return false;
+  }
+  if (!Update.begin(m.tamanho)) {
+    Serial.printf("Atualizacao: sem espaco para a versao nova (erro %u).\n", (unsigned)Update.getError());
+    c.stop();
+    return false;
+  }
+  mbedtls_sha256_context sha;
+  mbedtls_sha256_init(&sha);
+  SHA_INICIO(&sha);
+  static uint8_t bloco[1024];
+  uint32_t recebido = 0;
+  uint32_t ultimoDado = millis();
+  bool gravou = true;
+  while (recebido < m.tamanho) {
+    const int disponivel = c.available();
+    if (disponivel <= 0) {
+      if (!c.connected() || millis() - ultimoDado > 30000) break;
+      delay(5);
+      continue;
+    }
+    size_t pedir = (size_t)disponivel;
+    if (pedir > sizeof(bloco)) pedir = sizeof(bloco);
+    if (pedir > m.tamanho - recebido) pedir = m.tamanho - recebido;
+    const int lidos = c.read(bloco, pedir);
+    if (lidos <= 0) continue;
+    SHA_PARTE(&sha, bloco, (size_t)lidos);
+    if (Update.write(bloco, (size_t)lidos) != (size_t)lidos) {
+      gravou = false;
+      break;
+    }
+    recebido += (uint32_t)lidos;
+    ultimoDado = millis();
+  }
+  c.stop();
+  unsigned char resumo[32];
+  SHA_FIM(&sha, resumo);
+  mbedtls_sha256_free(&sha);
+  char hex[65];
+  atualizacao::paraHex(resumo, sizeof(resumo), hex);
+  if (!gravou || recebido != m.tamanho || strcmp(hex, m.sha256) != 0) {
+    Update.abort();
+    Serial.println("Atualizacao: o arquivo baixado nao confere com o manifesto assinado. Descartado.");
+    return false;
+  }
+  if (!Update.end(true)) {
+    Serial.printf("Atualizacao: nao deu para finalizar (erro %u).\n", (unsigned)Update.getError());
+    return false;
+  }
+  return true;
+}
+
+void verificarAtualizacaoSePreciso() {
+  const bool hora = pedidoVerificarAtualizacao ||
+                    atualizacao::deveVerificar(atualizacaoJaVerificada, ultimaVerificacaoAtualizacao, millis(), 0);
+  if (!hora || !mqtt.connected() || !atualizacaoPossivel()) return;
+  pedidoVerificarAtualizacao = false;
+  atualizacaoJaVerificada = true;
+  ultimaVerificacaoAtualizacao = millis();
+  // Uma conexão criptografada de cada vez: a memória do ESP32 não tem folga para duas. O MQTT volta sozinho.
+  mqtt.disconnect();
+  ultimaTentativaMqtt = 0;
+  char caminho[64];
+  snprintf(caminho, sizeof(caminho), "/api/firmware/novidade?fw=%s", VERSAO_FW);
+  WiFiClientSecure c;
+  long tamanho = -1;
+  const int status = abrirPedidoHttps(c, caminho, &tamanho);
+  if (status == 204) {
+    Serial.println("Atualizacao: nenhuma versao nova.");
+    c.stop();
+    return;
+  }
+  if (status != 200 || tamanho <= 0 || tamanho > 900) {
+    Serial.printf("Atualizacao: o servidor respondeu %d.\n", status);
+    c.stop();
+    return;
+  }
+  char texto[901];
+  size_t n = 0;
+  const uint32_t prazo = millis() + 15000;
+  while (n < (size_t)tamanho && (int32_t)(prazo - millis()) > 0) {
+    if (c.available()) {
+      texto[n++] = (char)c.read();
+    } else if (!c.connected()) {
+      break;
+    } else {
+      delay(5);
+    }
+  }
+  texto[n] = '\0';
+  c.stop();
+  atualizacao::Manifesto m;
+  if (n != (size_t)tamanho || !atualizacao::lerManifesto(texto, &m)) {
+    Serial.println("Atualizacao: resposta do servidor fora do formato. Ignorada.");
+    return;
+  }
+  if (!atualizacao::versaoMaior(m.versao, VERSAO_FW)) {
+    Serial.printf("Atualizacao: a versao %s nao e mais nova que a %s. Ignorada.\n", m.versao, VERSAO_FW);
+    return;
+  }
+  if (!assinaturaDoFirmwareConfere(m)) {
+    Serial.println("Atualizacao: a ASSINATURA NAO CONFERE (nao veio da equipe MeterWatt). Ignorada.");
+    return;
+  }
+  Serial.printf("Atualizacao: baixando a versao %s (%lu bytes). A medicao para por um ou dois minutos.\n", m.versao,
+                (unsigned long)m.tamanho);
+  if (baixarFirmware(m)) {
+    Serial.println("Atualizacao: versao nova gravada. Reiniciando.");
+    delay(500);
+    ESP.restart();
+  }
+}
+
 void aoReceberMqtt(char* topico, byte* dados, unsigned int tamanho) {
   // Comandos do servidor: no tópico do medidor, ou a resposta do pedido de pareamento em andamento.
   bool resposta = pedidoPareamento.ativo && strcmp(topico, topicoResposta) == 0;
@@ -310,6 +533,10 @@ void aoReceberMqtt(char* topico, byte* dados, unsigned int tamanho) {
   const char* comando = "zerar_energia";
   if (tamanho == strlen(comando) && memcmp(dados, comando, tamanho) == 0) {
     pedidoZerarEnergia = true;
+  }
+  const char* verificar = "verificar_atualizacao";
+  if (tamanho == strlen(verificar) && memcmp(dados, verificar, tamanho) == 0) {
+    pedidoVerificarAtualizacao = true;
   }
 }
 
@@ -477,6 +704,11 @@ void conectarMqttSePreciso() {
   if (mqtt.connect(clienteMqtt, propria ? idDispositivo : cfg.usuario, propria ? segredo : cfg.senha,
                    topicoStatus, 0, true, "offline")) {
     credencial::aoConectar(&cred);
+    if (!firmwareMarcadoBom) {
+      // Esta versão ligou e conectou: se o bootloader estiver esperando confirmação (volta automática), ela fica.
+      esp_ota_mark_app_valid_cancel_rollback();
+      firmwareMarcadoBom = true;
+    }
     mqtt.publish(topicoStatus, "online", true);
     mqtt.subscribe(topicoComando);
     if (pedidoPareamento.ativo) mqtt.subscribe(topicoResposta);
@@ -568,6 +800,7 @@ void loop() {
     ultimaTentativaMqtt = 0;
   }
   enviarPareamentoSePreciso();
+  verificarAtualizacaoSePreciso();
   atenderSerial();
 
   if (pedidoZerarEnergia) {

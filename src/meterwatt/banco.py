@@ -476,6 +476,18 @@ MIGRACOES = [
         registrado_em REAL NOT NULL
     ) WITHOUT ROWID;
     """,
+    # 24: firmware atualizado pela internet (firmware.py). O binário fica em instancia/firmware/<versao>.bin.
+    """
+    CREATE TABLE firmwares (
+        versao TEXT PRIMARY KEY,
+        tamanho INTEGER NOT NULL,
+        sha256 TEXT NOT NULL,
+        assinatura TEXT NOT NULL,
+        percentual INTEGER NOT NULL,
+        publicado_em REAL NOT NULL,
+        retirado_em REAL
+    ) WITHOUT ROWID;
+    """,
 ]
 
 

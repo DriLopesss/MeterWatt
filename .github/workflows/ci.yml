@@ -66,6 +66,11 @@ jobs:
       - run: ./teste_ajustes
       - run: g++ -std=c++11 -Wall -Wextra -Werror -o teste_pareamento tests/firmware/teste_pareamento.cpp
       - run: ./teste_pareamento
+      - name: Atualização assinada (manifesto e assinatura conferida pela OpenSSL)
+        run: |
+          dpkg -s libssl-dev >/dev/null 2>&1 || (sudo apt-get update -q && sudo apt-get install -y -q libssl-dev)
+          g++ -std=c++11 -Wall -Wextra -Werror -o teste_atualizacao tests/firmware/teste_atualizacao.cpp -lcrypto
+          ./teste_atualizacao
       - name: Firmware num ESP32 simulado
         run: bash tests/firmware/simulado/rodar.sh
 

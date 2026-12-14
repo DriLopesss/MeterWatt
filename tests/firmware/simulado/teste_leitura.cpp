@@ -40,6 +40,11 @@ int main() {
   CONFERE(Serial2.zerou == (PERMITE == 1));
   byte lixo[] = "apagar_tudo"; Serial2.zerou = false; aoReceberMqtt(topo, lixo, 11); girar(200);
   CONFERE(!Serial2.zerou);
+  // Atualização pela internet: a versão que ligou e conectou é marcada como boa uma vez só; sem chave pública
+  // (chave_firmware.h vazia), o pedido de verificar nunca abre conexão HTTPS.
+  CONFERE(marcacoesFirmwareBom == 1);
+  byte verificar[] = "verificar_atualizacao"; aoReceberMqtt(topo, verificar, 21); girar(3UL * 60UL * 1000UL);
+  CONFERE(WiFiClientSecure::conexoesHttps == 0 && pedidoVerificarAtualizacao);
   size_t maior = 0; for (auto& p : publicadas) maior = p.corpo.size() > maior ? p.corpo.size() : maior;
   std::printf("\npublicacoes: %zu | maior JSON: %zu bytes | falhas: %d\n", publicadas.size(), maior, falhas);
   return falhas ? 1 : 0;

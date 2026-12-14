@@ -67,6 +67,7 @@ class Plataforma:
         from .integracao import Integracao
         from .passkeys import Passkeys
         from .vigia import Vigia
+        from .firmware import Firmware
         from .vazadas import SenhasVazadas
         from .medidores import Medidores
         from .notificacoes import Notificacoes
@@ -89,6 +90,7 @@ class Plataforma:
         self.integracao = Integracao(self)
         self.passkeys = Passkeys(self)
         self.vigia = Vigia(self)
+        self.firmware = Firmware(self)
         self.notificacoes = Notificacoes(self)
         self.vazadas = SenhasVazadas(cfg.senhas_vazadas)
 
