@@ -466,6 +466,16 @@ MIGRACOES = [
         FROM leituras l JOIN (SELECT medidor_id, MAX(instante) AS ultimo FROM leituras GROUP BY medidor_id) u
         ON l.medidor_id = u.medidor_id AND l.instante = u.ultimo GROUP BY l.medidor_id;
     """,
+    # 23: cadastro de fábrica. Cada medidor fabricado recebe uma chave de 128 bits gravada no firmware; aqui fica só o
+    # HMAC dela. Com o id cadastrado, o primeiro pareamento exige a chave (ninguém "reserva" um medidor não vendido).
+    """
+    CREATE TABLE medidores_fabrica (
+        id TEXT PRIMARY KEY,
+        chave_hmac TEXT NOT NULL,
+        lote TEXT,
+        registrado_em REAL NOT NULL
+    ) WITHOUT ROWID;
+    """,
 ]
 
 

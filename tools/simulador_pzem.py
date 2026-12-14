@@ -170,6 +170,8 @@ def main():
     ap.add_argument("--semente", type=int, default=None, help="para repetir a mesma sequência")
     ap.add_argument("--parear", metavar="CODIGO", default=None,
                     help="código do aplicativo (ex.: K7QM-2XPA): pede o pareamento como o firmware faz")
+    ap.add_argument("--chave-fabrica", default=None, metavar="CHAVE",
+                    help="a CHAVE_FABRICA deste medidor (de python -m meterwatt --fabricar), como o firmware 3.7")
     ap.add_argument("--senha-propria", action="store_true",
                     help="entra com a senha própria deste medidor simulado (depois de um pareamento que a cadastrou)")
     args = ap.parse_args()
@@ -246,7 +248,10 @@ def main():
     cliente = conectar()
     time.sleep(0.5)
     if args.parear:
-        pedido = json.dumps({"codigo": args.parear.strip().upper(), "segredo": segredo, "cliente": id_cliente, "resposta": resposta})
+        corpo = {"codigo": args.parear.strip().upper(), "segredo": segredo, "cliente": id_cliente, "resposta": resposta}
+        if args.chave_fabrica:
+            corpo["fabrica"] = args.chave_fabrica.strip().lower()
+        pedido = json.dumps(corpo)
         limite = time.time() + 15 * 60
         while not pareado.is_set() and time.time() < limite:   # igual ao firmware: repete a cada 30 s
             cliente.publish(f"{base}/pareamento", pedido, qos=1)

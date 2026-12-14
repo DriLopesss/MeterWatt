@@ -84,6 +84,7 @@ class Config:
     email_seguranca: str | None = None    # quem recebe avisos de falha de segurança (security.txt)
     senhas_vazadas: bool = False      # confere a senha nova no Pwned Passwords (k-anonimato); ligado em produção
     backup_manter: int = 14
+    pareamento_fabrica: bool = False  # o 1º pareamento de cada id exige a chave de fábrica (medidores_fabrica)
     backup_horas: int = 24            # de quantas em quantas horas sai uma cópia
     # cópia FORA do servidor (remoto.py), num armazenamento compatível com S3
     backup_s3_endpoint: str | None = None
@@ -347,6 +348,7 @@ def carregar(env=None):
         senhas_vazadas=_bool(env.get("MW_SENHAS_VAZADAS"), producao),
         backup_manter=max(1, int(env.get("MW_BACKUP_MANTER", "14"))),
         backup_horas=min(168, max(1, int(env.get("MW_BACKUP_HORAS", "24")))),
+        pareamento_fabrica=_bool(env.get("MW_PAREAMENTO_FABRICA"), False),
         backup_s3_endpoint=s3_endpoint,
         backup_s3_regiao=(env.get("MW_BACKUP_S3_REGIAO") or "us-east-1").strip(),
         backup_s3_bucket=bucket,

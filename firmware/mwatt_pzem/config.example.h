@@ -27,6 +27,12 @@
 // caracteres sem espaços. Sem essa senha, ninguém na rede consegue gravar outro firmware.
 #define OTA_SENHA     ""
 
+// --- Chave de fábrica ---
+// Gerada e cadastrada no servidor por: python -m meterwatt --fabricar mw-XXXXXXXXXXXX
+// Com MW_PAREAMENTO_FABRICA=1 no servidor, o primeiro pareamento de cada medidor exige esta chave:
+// assim ninguém "reserva" o id de um medidor que ainda não foi vendido. Uma por medidor; não compartilhe.
+#define CHAVE_FABRICA ""
+
 // --- Serial do PZEM-004T v3.0 (Serial2 do ESP32) ---
 // GPIO16 recebe (liga no TX do PZEM) e GPIO17 envia (liga no RX do PZEM).
 // O sinal precisa chegar ao GPIO16 em 3,3 V. Veja "Ligação do PZEM" no README.

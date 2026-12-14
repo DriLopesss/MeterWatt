@@ -62,7 +62,7 @@
 #include "pareamento.h"
 #include "ca_raiz.h"
 
-#define VERSAO_FW "3.6.0"
+#define VERSAO_FW "3.7.0"
 
 #ifndef USAR_PORTAL_WIFI
 #define USAR_PORTAL_WIFI 1
@@ -80,6 +80,9 @@ static_assert(sizeof(SENHA_PORTAL) >= 9 && sizeof(SENHA_PORTAL) <= 64,
 #endif
 #ifndef OTA_SENHA
 #define OTA_SENHA ""           // vazio = atualização pelo Wi-Fi desligada até alguém definir na página
+#endif
+#ifndef CHAVE_FABRICA
+#define CHAVE_FABRICA ""       // vazio = sem chave de fábrica (servidor com MW_PAREAMENTO_FABRICA=1 recusa o 1º pareamento)
 #endif
 #ifndef MQTT_HOST
 #define MQTT_HOST ""
@@ -454,8 +457,8 @@ void vigiarBotao() {
 
 void enviarPareamentoSePreciso() {
   if (!pareamento::deveEnviar(&pedidoPareamento, millis(), mqtt.connected())) return;
-  char json[192];
-  pareamento::montarMensagem(pedidoPareamento, segredo, clienteMqtt, json, sizeof(json));
+  char json[256];
+  pareamento::montarMensagem(pedidoPareamento, segredo, clienteMqtt, json, sizeof(json), CHAVE_FABRICA);
   if (mqtt.publish(topicoPareamento, json)) pareamento::marcarEnviado(&pedidoPareamento, millis());
 }
 

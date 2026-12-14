@@ -4,11 +4,13 @@ consumo fantasma e meta do mês.
 Minimização (LGPD): só medidores pareados a uma conta que autorizou o tratamento do
 consumo têm leituras guardadas. Mensagem de aparelho desconhecido é descartada.
 """
+import hmac
 import json
-import threading
 import math
 import re
+import secrets
 import statistics
+import threading
 import unicodedata
 
 from .erros import ErroDeNegocio, NaoEncontrado
@@ -168,6 +170,41 @@ class Medidores:
 
     # ------------------------------------------------------------ apoio
 
+    def _chave_de_fabrica_confere(self, conn, mid, chave):
+        """Com o id cadastrado na fábrica, a chave tem que conferir (mesmo sem MW_PAREAMENTO_FABRICA). Sem cadastro, só
+        passa se o servidor não exige cadastro de fábrica."""
+        linha = conn.execute("SELECT chave_hmac FROM medidores_fabrica WHERE id = ?", (mid,)).fetchone()
+        if not linha:
+            return not self.p.cfg.pareamento_fabrica
+        if not isinstance(chave, str) or not re.fullmatch(r"[0-9a-f]{32}", chave):
+            return False
+        return hmac.compare_digest(self.p.cofre.hmac("fabrica:" + chave), linha["chave_hmac"])
+
+    def fabricar(self, ids, lote=None, refazer=False):
+        """Cadastra medidores fabricados. Devolve [(id, chave)]: a chave vai para o CHAVE_FABRICA do config.h daquele
+        medidor e não fica guardada aqui (só o HMAC)."""
+        conn = self.p.db()
+        saida = []
+        for mid in ids:
+            if not ID_VALIDO.match(mid) or self._reservado(mid):
+                raise ValueError(f"Id inválido: {mid!r} (precisa começar com mw-, como mw-A1B2C3D4E5F6).")
+            ja = conn.execute("SELECT 1 FROM medidores_fabrica WHERE id = ?", (mid,)).fetchone()
+            if ja and not refazer:
+                raise ValueError(f"{mid} já está cadastrado. Use --refazer para gerar outra chave (a antiga deixa de valer).")
+            chave = secrets.token_hex(16)
+            saida.append((mid, chave))
+        with conn:
+            for mid, chave in saida:
+                conn.execute("INSERT OR REPLACE INTO medidores_fabrica (id, chave_hmac, lote, registrado_em) VALUES (?, ?, ?, ?)",
+                             (mid, self.p.cofre.hmac("fabrica:" + chave), (lote or "")[:40] or None, self.p.agora()))
+        return saida
+
+    def lista_de_fabrica(self):
+        conn = self.p.db()
+        return [{"id": r["id"], "lote": r["lote"], "registrado_em": self.p.iso(r["registrado_em"]), "pareado": bool(r["pareado"])}
+                for r in conn.execute("SELECT f.*, EXISTS (SELECT 1 FROM medidores m WHERE m.id = f.id) AS pareado "
+                                      "FROM medidores_fabrica f ORDER BY f.registrado_em, f.id")]
+
     def _reservado(self, mid):
         """Nomes que já são usuários do broker (o servidor e a conta de provisão) nunca viram medidor."""
         cfg = self.p.cfg
@@ -267,6 +304,14 @@ class Medidores:
         segredo_ok = isinstance(segredo, str) and bool(SEGREDO_VALIDO.match(segredo))
         marca = self.p.cofre.hmac("medidor:" + segredo) if segredo_ok else None
         conhecido = conn.execute("SELECT segredo_hmac FROM medidores_conhecidos WHERE id = ?", (mid,)).fetchone()
+        if not conhecido and not existente and not self._chave_de_fabrica_confere(conn, mid, dados.get("fabrica")):
+            # Primeiro pareamento deste id sem a chave de fábrica certa: quem tem a senha de provisão não "reserva" o
+            # id de um medidor que ainda não foi vendido (revisão de 08/12). O código não é gasto: a dona tenta de novo.
+            with conn:
+                self.p.auditar(conn, uid, "pareamento_recusado", f"{mid} (chave de fábrica)")
+            self.limite_pareamento.registrar(mid, agora)
+            self.limite_pareamento_geral.registrar("todos", agora)
+            return "recusado"
         # Um aparelho que já foi visto só pareia de novo com o mesmo segredo (é ele mesmo), a não ser que continue
         # na mesma conta (a dona tem o código dela; serve se o segredo se perdeu num apagamento da memória).
         outro_aparelho = conhecido is not None and conhecido["segredo_hmac"] != marca and not (existente and existente["usuario_id"] == uid)

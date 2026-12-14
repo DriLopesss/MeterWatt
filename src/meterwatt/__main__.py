@@ -83,6 +83,11 @@ def main(argv=None):
                     help="registra a bandeira tarifária do mês que a ANEEL anunciou (ex.: 2026-12 amarela; "
                          "cores: verde, amarela, vermelha1, vermelha2) e sai")
     ap.add_argument("--bandeiras", action="store_true", help="mostra as bandeiras registradas e sai")
+    ap.add_argument("--fabricar", nargs="+", metavar="ID",
+                    help="cadastra medidores fabricados (ids mw-...) e mostra a CHAVE_FABRICA de cada um para o config.h, e sai")
+    ap.add_argument("--lote", help="com --fabricar: nome do lote (ex.: 2027-01)")
+    ap.add_argument("--refazer", action="store_true", help="com --fabricar: gera outra chave para um id já cadastrado")
+    ap.add_argument("--medidores-fabrica", action="store_true", help="lista os medidores cadastrados na fábrica e sai")
     args = ap.parse_args(argv)
     if args.gerar_chave:
         print(config.gerar_chave())
@@ -160,6 +165,22 @@ def main(argv=None):
     if args.bandeiras:
         for b in plataforma.tarifas.bandeiras():
             print(f"{b['mes']}  {b['cor']}")
+        return 0
+    if args.fabricar:
+        try:
+            feitos = plataforma.medidores.fabricar(args.fabricar, args.lote, args.refazer)
+        except ValueError as erro:
+            print(erro, file=sys.stderr)
+            return 2
+        print("# Guarde cada linha só até gravar o medidor: a chave não fica no servidor (só o HMAC dela).")
+        for mid, chave in feitos:
+            print(f'{mid}  #define CHAVE_FABRICA "{chave}"')
+        if not cfg.pareamento_fabrica:
+            print("# Atenção: MW_PAREAMENTO_FABRICA está desligado; ids cadastrados exigem a chave, os outros não.")
+        return 0
+    if args.medidores_fabrica:
+        for m in plataforma.medidores.lista_de_fabrica():
+            print(f"{m['id']}  lote {m['lote'] or '-'}  cadastrado {m['registrado_em']}  {'pareado' if m['pareado'] else 'livre'}")
         return 0
     if args.lista_espera:
         linhas = plataforma.espera.exportar_confirmados()

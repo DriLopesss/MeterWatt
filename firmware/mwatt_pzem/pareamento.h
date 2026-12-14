@@ -79,7 +79,24 @@ inline void marcarEnviado(Estado* e, uint32_t agora) {
   e->jaEnviou = true;
 }
 
-inline int montarMensagem(const Estado& e, const char* segredo, const char* cliente, char* saida, size_t tamanho) {
+// Chave de fábrica (v3.7): 32 letras de 0-9a-f gravadas na fábrica e cadastradas no servidor. Com ela, só o
+// aparelho de verdade consegue fazer o primeiro pareamento do seu id (ninguém "reserva" um medidor não vendido).
+inline bool chaveFabricaValida(const char* c) {
+  if (c == nullptr || strlen(c) != 32) return false;
+  for (int i = 0; i < 32; i++) {
+    const char x = c[i];
+    if (!((x >= '0' && x <= '9') || (x >= 'a' && x <= 'f'))) return false;
+  }
+  return true;
+}
+
+inline int montarMensagem(const Estado& e, const char* segredo, const char* cliente, char* saida, size_t tamanho,
+                          const char* fabrica = nullptr) {
+  if (chaveFabricaValida(fabrica)) {
+    return snprintf(saida, tamanho,
+                    "{\"codigo\":\"%s\",\"segredo\":\"%s\",\"cliente\":\"%s\",\"resposta\":\"%s\",\"fabrica\":\"%s\"}",
+                    e.codigo, segredo, cliente, e.resposta, fabrica);
+  }
   return snprintf(saida, tamanho, "{\"codigo\":\"%s\",\"segredo\":\"%s\",\"cliente\":\"%s\",\"resposta\":\"%s\"}",
                   e.codigo, segredo, cliente, e.resposta);
 }

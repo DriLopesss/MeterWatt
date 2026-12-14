@@ -65,6 +65,17 @@ int main() {
   int n = pareamento::montarMensagem(e, "0123456789abcdef0123456789abcdef", "mw-A1B2C3D4E5F6-5e1a9c07", msg, sizeof(msg));
   CONFERE(std::strcmp(msg, "{\"codigo\":\"ABCD-EFGH\",\"segredo\":\"0123456789abcdef0123456789abcdef\","
                            "\"cliente\":\"mw-A1B2C3D4E5F6-5e1a9c07\",\"resposta\":\"0011223344556677\"}") == 0 && n < 192);
+  char comFabrica[256];
+  n = pareamento::montarMensagem(e, "0123456789abcdef0123456789abcdef", "mw-A1B2C3D4E5F6-5e1a9c07", comFabrica,
+                                 sizeof(comFabrica), "00112233445566778899aabbccddeeff");
+  CONFERE(std::strstr(comFabrica, ",\"fabrica\":\"00112233445566778899aabbccddeeff\"}") != nullptr && n < 256);
+  char semFabrica[256];
+  pareamento::montarMensagem(e, "0123456789abcdef0123456789abcdef", "mw-A1B2C3D4E5F6-5e1a9c07", semFabrica,
+                             sizeof(semFabrica), "");
+  CONFERE(std::strcmp(semFabrica, msg) == 0);                       // chave vazia: a mensagem de sempre
+  CONFERE(!pareamento::chaveFabricaValida("00112233445566778899AABBCCDDEEFF"));   // só minúsculas
+  CONFERE(!pareamento::chaveFabricaValida("0011\"233445566778899aabbccddeeff"));  // nada que quebre o JSON
+  CONFERE(!pareamento::chaveFabricaValida(nullptr) && !pareamento::chaveFabricaValida("abc"));
   char topico[64];
   pareamento::montarTopicoResposta(e, topico, sizeof(topico));
   CONFERE(std::strcmp(topico, "meterwatt-resposta/0011223344556677") == 0);
