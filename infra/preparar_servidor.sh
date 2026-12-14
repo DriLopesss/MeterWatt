@@ -194,7 +194,8 @@ printf '[Journal]\nSystemMaxUse=500M\n' > /etc/systemd/journald.conf.d/10-meterw
 passo "6/6 MeterWatt"
 if [ "$CLONAR" -eq 1 ]; then
   if [ ! -d "$CASA/MeterWatt/.git" ]; then
-    sudo -u "$USUARIO" git clone -q "$REPOSITORIO" "$CASA/MeterWatt"
+    # Da pasta do usuário: o git do usuário novo não pode depender da pasta onde o root estava (pode ser fechada).
+    ( cd "$CASA" && sudo -u "$USUARIO" -H git clone -q "$REPOSITORIO" "$CASA/MeterWatt" )
   else
     echo "O repositório já está em $CASA/MeterWatt (não mexi)."
   fi
