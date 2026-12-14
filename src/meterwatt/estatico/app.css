@@ -125,7 +125,7 @@ body[data-tela="politica"] .marca,body[data-tela="termos"] .marca{display:none}
 .abas a[aria-current=page]{color:var(--tinta);background:rgba(255,255,255,.08)}
 .abas svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
 .abas a[aria-current=page] svg{stroke:var(--ambar)}
-.conta{display:flex;align-items:center;gap:6px}
+.conta{display:flex;align-items:center;gap:6px;min-width:0}
 .sino{position:relative;display:grid;place-items:center;width:40px;height:40px;border-radius:50%;color:var(--suave)}
 .sino:hover{color:var(--tinta);background:rgba(255,255,255,.06)}
 .sino svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
@@ -133,7 +133,8 @@ body[data-tela="politica"] .marca,body[data-tela="termos"] .marca{display:none}
   font:600 .68rem/18px var(--f-numero);text-align:center}
 .conta-plano{color:var(--suave);text-decoration:none;font-weight:600;font-size:.9rem;padding:.5em .8em;border-radius:999px}
 .conta-plano:hover{color:var(--tinta);background:rgba(255,255,255,.06)}
-.conta-nome{color:var(--suave);font-size:.9rem;max-width:18ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* O nome encolhe (com reticências) antes de a barra passar da tela: nome comprido ou fonte mais larga. */
+.conta-nome{color:var(--suave);font-size:.9rem;max-width:18ch;min-width:0;flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .faixa{position:relative;z-index:1;background:rgba(255,176,32,.12);color:var(--ambar);padding:10px 20px;text-align:center;font-size:.92rem}
 .conteudo-app{max-width:1120px;margin:0 auto;padding:28px max(20px,env(safe-area-inset-left)) 120px}
 .conteudo-app>section{display:grid;gap:22px}
@@ -774,7 +775,9 @@ body[data-tela="carregando"]::after{content:"";position:fixed;left:50%;top:50%;w
 @media (min-width:961px){
   .so-celular{display:none!important}
 }
-@media (max-width:1279px) and (min-width:961px){
+/* Com os ícones, as seis abas, o sino, o plano, o nome e "Sair" precisam de uns 1330 px (com as fontes do Linux, que
+   são mais largas, a conferência achou a barra passando 30 px da tela em 1280). */
+@media (max-width:1359px) and (min-width:961px){
   .abas svg{display:none}
 }
 @media (max-width:1160px) and (min-width:961px){

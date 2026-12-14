@@ -8,6 +8,7 @@ nova, as mesmas telas com dados no modo demonstração, o celular e a acessibili
     python tools/conferir_front.py               # tudo
     python tools/conferir_front.py --so F2       # só os itens que começam com F2
     python tools/conferir_front.py --fotos pasta # guarda uma foto de cada tela
+    python tools/conferir_front.py --navegador firefox   # ou webkit (o motor do Safari)
 
 Precisa de: pip install playwright (e o Chromium dele). Sai com erro se algum item falhar.
 """
@@ -26,6 +27,11 @@ from playwright.sync_api import sync_playwright
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SENHA = "Tomada-azul-2026-teste"
+# Usam ferramentas que só o Chromium tem (autenticador virtual de passkeys, processador mais lento): nos outros
+# navegadores, aparecem como "pulado", não como falha.
+SO_CHROMIUM = {"F26", "F27", "F29", "F64"}
+# O Firefox do Playwright não emula celular nem toque de verdade (o touchscreen.tap não chega como toque ao site).
+PULAR = {"chromium": set(), "firefox": SO_CHROMIUM | {"F52"}, "webkit": SO_CHROMIUM}
 ROTAS_APP = ["painel", "medidores", "aparelhos", "economia", "seguranca", "privacidade", "conta", "avisos", "plano",
              "relatorio", "compartilhar", "integracao"]
 
@@ -37,14 +43,19 @@ def porta_livre():
 
 
 class Conferencia:
-    def __init__(self, filtro, fotos):
-        self.filtro, self.fotos = filtro, fotos
+    def __init__(self, filtro, fotos, pular=()):
+        self.filtro, self.fotos, self.pular = filtro, fotos, set(pular)
+        self.paginas = []                  # a mais nova ainda aberta é a que o item em andamento usa
+        self.console = []                  # as últimas mensagens do console (de qualquer tipo), para o relatório
         self.resultados = []
         self.erros_js = []
 
     def item(self, codigo, descricao):
         def decorador(funcao):
             if self.filtro and not codigo.startswith(self.filtro):
+                return funcao
+            if codigo in self.pular:
+                self.resultados.append((codigo, descricao, None, "o Playwright não tem como conferir isto neste navegador"))
                 return funcao
             antes = len(self.erros_js)
             try:
@@ -54,20 +65,45 @@ class Conferencia:
                     raise AssertionError("erro no console: " + " | ".join(novos[:3]))
                 self.resultados.append((codigo, descricao, True, ""))
             except Exception as e:     # noqa: BLE001 - o relatório mostra qualquer falha
-                self.resultados.append((codigo, descricao, False, (str(e) or repr(e)).splitlines()[0][:220]))
+                self.resultados.append((codigo, descricao, False, (str(e) or repr(e)).splitlines()[0][:220] + self.contexto()))
+            print(f"  ... {codigo} {'ok' if self.resultados[-1][2] else 'FALHA'}", flush=True)   # se o tempo acabar, fica o que deu
             return funcao
         return decorador
+
+    def contexto(self):
+        """Onde a página estava quando o item falhou: endereço, que área estava à vista e o console recente."""
+        partes = []
+        abertas = [pg for pg in self.paginas if not pg.is_closed()]
+        try:
+            if not abertas:
+                raise RuntimeError("nenhuma página aberta")
+            estado = abertas[-1].evaluate("""() => ({hash: location.hash,
+              areas: [...document.querySelectorAll('[id^=area-]')].map((e) => e.id + (e.hidden ? ':escondida' : ':à vista')).join(' '),
+              html: document.documentElement.className})""")
+            partes.append(f"página {estado['hash'] or '/'} [{estado['areas']}] html.{estado['html'] or '-'}")
+        except Exception as e:     # noqa: BLE001 - a página pode ter morrido
+            partes.append(f"página inacessível ({str(e).splitlines()[0][:80]})")
+        if self.console:
+            partes.append("console: " + " | ".join(self.console[-3:]))
+        return "\n         " + "\n         ".join(partes)
 
     def foto(self, pagina, nome):
         if self.fotos:
             os.makedirs(self.fotos, exist_ok=True)
-            pagina.screenshot(path=os.path.join(self.fotos, f"{nome}.png"), full_page=True)
+            # Para a foto, o Playwright injeta estilos (cursor, barras de rolagem). A CSP do site (style-src 'self') os
+            # recusa no WebKit, com erro no console: só essas recusas, durante a foto, não contam como erro do site.
+            antes = len(self.erros_js)
+            pagina.screenshot(path=os.path.join(self.fotos, f"{nome}.png"), full_page=True, caret="initial")
+            pagina.wait_for_timeout(150)          # as mensagens do console chegam um instante depois
+            self.erros_js[antes:] = [e for e in self.erros_js[antes:] if "Refused to apply a stylesheet" not in e]
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--so", default="", help="só os itens cujo código começa com isto (ex.: F3)")
     ap.add_argument("--fotos", default=None, help="pasta para guardar uma foto de cada tela")
+    ap.add_argument("--navegador", choices=["chromium", "firefox", "webkit"], default="chromium",
+                    help="motor do navegador (webkit é o do Safari)")
     args = ap.parse_args()
 
     pasta = tempfile.mkdtemp(prefix="meterwatt-front-")
@@ -89,9 +125,9 @@ def main():
                 time.sleep(0.3)
         else:
             raise SystemExit("O servidor não subiu.")
-        c = Conferencia(args.so, args.fotos)
+        c = Conferencia(args.so, args.fotos, PULAR[args.navegador])
         with sync_playwright() as pw:
-            navegador = pw.chromium.launch()
+            navegador = getattr(pw, args.navegador).launch()
             def tornar_admin(email):     # como quem opera o servidor faria, pela linha de comando
                 subprocess.run([sys.executable, "-m", "meterwatt", "--admin", email], cwd=os.path.join(RAIZ, "src"), env=env,
                                check=True, capture_output=True, timeout=60)
@@ -106,10 +142,15 @@ def main():
     c.resultados.append(("F63", "Nenhuma violação da CSP (nem dos Trusted Types) durante a conferência", not bloqueios,
                          " | ".join(bloqueios[:3])))
 
-    falhas = [r for r in c.resultados if not r[2]]
+    falhas = [r for r in c.resultados if r[2] is False]
+    pulados = [r for r in c.resultados if r[2] is None]
     for codigo, descricao, ok, erro in c.resultados:
-        print(f"{'ok   ' if ok else 'FALHA'} {codigo}  {descricao}{'' if ok else '  -> ' + erro}")
-    print(f"\n{len(c.resultados) - len(falhas)} de {len(c.resultados)} itens certos. Registro do servidor: {registro.name}")
+        rotulo = "ok   " if ok else ("pulei" if ok is None else "FALHA")
+        print(f"{rotulo} {codigo}  {descricao}{'' if ok else '  -> ' + erro}")
+    feitos = len(c.resultados) - len(pulados)
+    print(f"\n{args.navegador}: {feitos - len(falhas)} de {feitos} itens certos"
+          f"{f' ({len(pulados)} pulados: o Playwright não confere neste navegador)' if pulados else ''}. "
+          f"Registro do servidor: {registro.name}")
     sys.exit(1 if falhas else 0)
 
 
@@ -127,7 +168,11 @@ def link_do_email(caixa, assunto, rota, esperar=8.0):
 
 
 def nova_pagina(c, navegador, **opcoes):
+    if navegador.browser_type.name == "firefox":
+        opcoes.pop("is_mobile", None)          # o Firefox do Playwright não emula celular; o toque e a tela continuam
     contexto = navegador.new_context(**opcoes)
+    if navegador.browser_type.name != "chromium":
+        contexto.set_default_timeout(12000)    # uma página quebrada não segura cada item seguinte por 30 s
     # O container do teste tem poucos núcleos e o app desligaria os efeitos pesados ("aparelho fraco"):
     # finge um computador comum, para conferir os efeitos também.
     contexto.add_init_script("Object.defineProperty(navigator, 'hardwareConcurrency', { get: () => 8 })")
@@ -135,10 +180,13 @@ def nova_pagina(c, navegador, **opcoes):
     # (o desempenho é medido à parte, por tools/medir_desempenho.py).
     contexto.add_init_script("try { localStorage.setItem('mw-fx-leve', 'normal:' + Date.now()) } catch (e) {}")
     p = contexto.new_page()
+    c.paginas.append(p)
     p.on("pageerror", lambda e: c.erros_js.append(f"pageerror: {e}"))
+    p.on("crash", lambda _p: c.erros_js.append("a página TRAVOU (o processo do navegador caiu)"))
 
     def console(m):
         texto = m.text
+        c.console = (c.console + [f"{m.type}: {texto[:140]}"])[-6:]
         if m.type == "error" and "status of 401" not in texto and "status of 400" not in texto and "status of 404" not in texto \
                 and "status of 403" not in texto and "status of 429" not in texto:
             c.erros_js.append(texto[:200])
@@ -161,9 +209,23 @@ def visivel(p, seletor, tempo=6000):
     p.wait_for_selector(seletor, state="visible", timeout=tempo)
 
 
-def sem_rolagem_lateral(p):
+# Quem passa da largura da tela: os elementos visíveis mais fundos cuja borda direita sai da página.
+QUEM_PASSA = """() => {
+  const w = document.documentElement.clientWidth, nome = (e) => e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') +
+    (typeof e.className === 'string' && e.className.trim() ? '.' + e.className.trim().split(/\\s+/).slice(0, 2).join('.') : '');
+  const fora = [...document.querySelectorAll('body *')].filter((e) => {
+    const r = e.getBoundingClientRect();
+    return r.width && r.height && r.right > w + 1 && getComputedStyle(e).position !== 'fixed';
+  });
+  const fundos = fora.filter((e) => !fora.some((o) => o !== e && e.contains(o)));
+  return fundos.slice(0, 4).map((e) => nome(e) + ' até ' + Math.round(e.getBoundingClientRect().right) + 'px');
+}"""
+
+
+def sem_rolagem_lateral(p, onde=""):
     largura = p.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
-    assert largura <= 1, f"a página rola {largura}px para o lado"
+    if largura > 1:
+        raise AssertionError(f"{onde + ': ' if onde else ''}a página rola {largura}px para o lado ({'; '.join(p.evaluate(QUEM_PASSA))})")
 
 
 def conferir(c, navegador, url, caixa, tornar_admin=lambda email: None):
@@ -288,7 +350,11 @@ def conferir(c, navegador, url, caixa, tornar_admin=lambda email: None):
             if p.get_attribute("#papel-de-parede", "data-desfeitos"):
                 break
             p.wait_for_timeout(250)
-        assert p.get_attribute("#papel-de-parede", "data-desfeitos"), "nenhum objeto do fundo respondeu ao clique"
+        if not p.get_attribute("#papel-de-parede", "data-desfeitos"):
+            estado = p.evaluate("() => ({leve: document.documentElement.className, lembrado: localStorage.getItem('mw-fx-leve'), "
+                                "objetos: document.getElementById('papel-de-parede').dataset.objetos, "
+                                "todos: document.getElementById('papel-de-parede').dataset.todos})")
+            raise AssertionError(f"nenhum objeto do fundo respondeu ao clique ({estado})")
         antes = int(p.get_attribute("#papel-de-parede", "data-objetos"))
         p.wait_for_timeout(3500)
         assert int(p.get_attribute("#papel-de-parede", "data-objetos")) > antes, "o objeto desfeito não voltou"
@@ -340,7 +406,7 @@ def conferir(c, navegador, url, caixa, tornar_admin=lambda email: None):
             sec = p.locator(f"#area-app section[data-rota={rota}]")
             assert sec.is_visible(), f"#{rota} não apareceu"
             assert p.locator(f"#area-app section[data-rota={rota}] h1, #area-app section[data-rota={rota}] h2").count(), f"#{rota} sem título"
-            sem_rolagem_lateral(p)
+            sem_rolagem_lateral(p, f"#{rota}")
             c.foto(p, f"conta-nova-{rota}")
 
     @c.item("F15", "Medidores: Adicionar medidor mostra um código de pareamento com prazo")
@@ -358,8 +424,10 @@ def conferir(c, navegador, url, caixa, tornar_admin=lambda email: None):
         p.wait_for_timeout(700)
         botao = p.locator("section[data-rota=seguranca] button", has_text=re.compile("Ativar|duas etapas", re.I)).first
         botao.click()
-        p.wait_for_timeout(700)
-        assert p.locator("section[data-rota=seguranca] svg, section[data-rota=seguranca] img").count(), "sem QR"
+        try:                                  # o QR vem depois da resposta do servidor: espera por ele, não um tempo fixo
+            p.wait_for_selector("section[data-rota=seguranca] svg, section[data-rota=seguranca] img", state="attached", timeout=10000)
+        except Exception:                     # noqa: BLE001
+            raise AssertionError("sem QR") from None
 
     @c.item("F17", "Segurança: lista de sessões abertas aparece")
     def _():
@@ -482,7 +550,7 @@ def conferir(c, navegador, url, caixa, tornar_admin=lambda email: None):
         visivel(p, "#op-conteudo")
         p.wait_for_function("document.querySelectorAll('#op-numeros li').length === 4")
         texto = p.inner_text("#op-conteudo")
-        for trecho in ("Medidores online", "Cópia mais nova", "Conferência diária", "MQTT"):
+        for trecho in ("Medidores online", "Cópia mais nova", "Conferência diária", "MQTT", "Erros no app", "Aviso de fora do ar"):
             assert trecho in texto, trecho
         assert email not in texto, "o painel não mostra e-mail de ninguém"
         p.wait_for_timeout(1500)            # a transição entre telas termina
@@ -705,14 +773,15 @@ def conferir(c, navegador, url, caixa, tornar_admin=lambda email: None):
     m.context.close()
 
     # ------------------------------------------------------------------ celular lento
-    @c.item("F64", "Celular lento (8 núcleos, processador 6x mais lento): o app liga o modo leve sozinho e lembra")
+    @c.item("F64", "Celular lento (8 núcleos, processador 20x mais lento): o app liga o modo leve sozinho e lembra")
     def _():
         contexto = navegador.new_context(viewport={"width": 360, "height": 740}, device_scale_factor=2, is_mobile=True, has_touch=True)
         contexto.add_init_script("Object.defineProperty(navigator, 'hardwareConcurrency', { get: () => 8 })")
         lento = contexto.new_page()
         lento.on("pageerror", lambda e: c.erros_js.append(f"pageerror: {e}"))
         cdp = contexto.new_cdp_session(lento)
-        cdp.send("Emulation.setCPUThrottlingRate", {"rate": 6})
+        # 20x: o computador do GitHub é rápido o bastante para passar de 40 quadros/s mesmo 6x mais lento.
+        cdp.send("Emulation.setCPUThrottlingRate", {"rate": 20})
         lento.goto(url + "/#inicio")
         assert not lento.evaluate("() => document.documentElement.classList.contains('fx-leve')"), "ligou antes de medir"
         lento.wait_for_function("() => document.documentElement.classList.contains('fx-leve')", timeout=15000)

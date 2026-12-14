@@ -71,6 +71,7 @@ class Plataforma:
         from .vigia import Vigia
         from .firmware import Firmware
         from .operacao import Operacao
+        from .erros_app import ErrosDoApp
         from .vazadas import SenhasVazadas
         from .medidores import Medidores
         from .notificacoes import Notificacoes
@@ -95,6 +96,7 @@ class Plataforma:
         self.vigia = Vigia(self)
         self.firmware = Firmware(self)
         self.operacao = Operacao(self)
+        self.erros_app = ErrosDoApp(self)
         self.notificacoes = Notificacoes(self)
         self.vazadas = SenhasVazadas(cfg.senhas_vazadas)
 

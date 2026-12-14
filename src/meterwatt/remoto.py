@@ -37,6 +37,8 @@ def _cod(texto, seguro="-_.~"):
     return urllib.parse.quote(texto, safe=seguro)
 
 
+PARTE = 1024 * 1024            # leitura e escrita em partes: a memória não cresce com o tamanho da cópia
+
 class S3:
     """Cliente mínimo de S3: enviar, baixar, listar, apagar e conferir um objeto."""
 
@@ -68,21 +70,37 @@ class S3:
                                        f"SignedHeaders={';'.join(nomes)}, Signature={assinatura}")
         return cabecalhos
 
-    def _pedir(self, metodo, chave="", busca=None, corpo=b"", esperado=(200,)):
+    def _pedir(self, metodo, chave="", busca=None, corpo=b"", esperado=(200,), arquivo=None, destino=None):
+        """`arquivo`: envia esse arquivo aberto (PUT) sem ler tudo para a memória. `destino`: grava a resposta nele."""
         busca = busca or {}
         servidor = f"{self.bucket}.{self.servidor}" if self.virtual else self.servidor
         caminho = "/" + chave if self.virtual else f"/{self.bucket}" + ("/" + chave if chave else "/")
-        cabecalhos = self._assinar(metodo, caminho, busca, {"host": servidor}, hashlib.sha256(corpo).hexdigest(), time.time())
+        extras = {}
+        if arquivo is not None:
+            resumo = hashlib.sha256()
+            for parte in iter(lambda: arquivo.read(PARTE), b""):
+                resumo.update(parte)
+            corpo_hash, tamanho = resumo.hexdigest(), arquivo.tell()
+            arquivo.seek(0)
+            corpo, extras = arquivo, {"Content-Length": str(tamanho)}
+        else:
+            corpo_hash = hashlib.sha256(corpo).hexdigest()
+        cabecalhos = self._assinar(metodo, caminho, busca, {"host": servidor}, corpo_hash, time.time())
         url = f"{self.esquema}://{servidor}{_cod(caminho, '/-_.~')}"
         if busca:
             url += "?" + "&".join(f"{_cod(k)}={_cod(v)}" for k, v in sorted(busca.items()))
-        extras = {"Content-Type": "application/octet-stream"} if metodo == "PUT" else {}
+        if metodo == "PUT":
+            extras["Content-Type"] = "application/octet-stream"
         pedido = urllib.request.Request(url, data=corpo if metodo == "PUT" else None, method=metodo,
                                         headers={**extras, **{k: v for k, v in cabecalhos.items() if k != "host"}})
         try:
             with urllib.request.urlopen(pedido, timeout=self.tempo, context=self.contexto if self.esquema == "https" else None) as r:
                 if r.status not in esperado:
                     raise ErroRemoto(f"{metodo} respondeu {r.status}")
+                if destino is not None:
+                    for parte in iter(lambda: r.read(PARTE), b""):
+                        destino.write(parte)
+                    return r.status, dict(r.headers), b""
                 return r.status, dict(r.headers), r.read()
         except urllib.error.HTTPError as e:
             if e.code in esperado:
@@ -95,8 +113,17 @@ class S3:
     def enviar(self, chave, dados):
         self._pedir("PUT", chave, corpo=dados)
 
+    def enviar_arquivo(self, chave, caminho):
+        """Envia um arquivo em partes (memória constante, qualquer tamanho até o limite de um PUT do S3)."""
+        with open(caminho, "rb") as f:
+            self._pedir("PUT", chave, arquivo=f)
+
     def baixar(self, chave):
         return self._pedir("GET", chave)[2]
+
+    def baixar_para(self, chave, caminho):
+        with open(caminho, "wb") as f:
+            self._pedir("GET", chave, destino=f)
 
     def tamanho(self, chave):
         status, cab, _ = self._pedir("HEAD", chave, esperado=(200, 404))
@@ -162,11 +189,9 @@ def enviar(cfg, arquivo, agora=None):
         return None
     agora = time.time() if agora is None else agora
     nome = cfg.backup_s3_prefixo + os.path.basename(arquivo)
-    with open(arquivo, "rb") as f:
-        dados = f.read()
     try:
-        s3.enviar(nome, dados)
-        if s3.tamanho(nome) != len(dados):
+        s3.enviar_arquivo(nome, arquivo)
+        if s3.tamanho(nome) != os.path.getsize(arquivo):
             raise ErroRemoto("o arquivo chegou com outro tamanho")
         if cfg.backup_s3_manter:
             remotos = [n for n in s3.listar(cfg.backup_s3_prefixo) if n.endswith(copia.SUFIXO)]
@@ -194,8 +219,7 @@ def baixar_e_restaurar(cfg, nome, destino):
     if not nome.startswith(cfg.backup_s3_prefixo):
         nome = cfg.backup_s3_prefixo + nome
     temporario = destino + ".baixado"
-    with open(temporario, "wb") as f:
-        f.write(s3.baixar(nome))
+    s3.baixar_para(nome, temporario)
     try:
         return copia.restaurar(cfg, temporario, destino)
     finally:

@@ -32,8 +32,11 @@ def tupla(versao):
     return tuple(partes + [0] * (3 - len(partes)))
 
 
-def texto_assinado(versao, tamanho, sha256):
-    return f"meterwatt-firmware\n{versao}\n{tamanho}\n{sha256}\n".encode()
+def texto_assinado(versao, tamanho, sha256, bancada=False):
+    """O que a equipe assina. Na bancada (MW_FIRMWARE_BANCADA, tools/bancada.py) o texto é outro de propósito: uma
+    versão de teste nunca confere num medidor de produção, nem se alguém trocar as chaves por engano."""
+    prefixo = "meterwatt-firmware-bancada" if bancada else "meterwatt-firmware"
+    return f"{prefixo}\n{versao}\n{tamanho}\n{sha256}\n".encode()
 
 
 def ler_manifesto(texto):
@@ -84,10 +87,13 @@ class Firmware:
         if not dados or dados[0] != 0xE9 or len(dados) > TAMANHO_MAXIMO:
             raise ValueError("Isso não parece um firmware de ESP32.")
         try:
-            self._chave_publica().verify(bytes.fromhex(m["assinatura"]), texto_assinado(m["versao"], m["tamanho"], m["sha256"]),
+            self._chave_publica().verify(bytes.fromhex(m["assinatura"]),
+                                         texto_assinado(m["versao"], m["tamanho"], m["sha256"], self.p.cfg.firmware_bancada),
                                          ec.ECDSA(hashes.SHA256()))
         except InvalidSignature:
-            raise ValueError("A assinatura não confere com MW_FIRMWARE_CHAVE_PUBLICA: o medidor recusaria esta versão.") from None
+            outra = "de produção" if self.p.cfg.firmware_bancada else "da bancada (tools/bancada.py)"
+            raise ValueError("A assinatura não confere com MW_FIRMWARE_CHAVE_PUBLICA: o medidor recusaria esta versão. "
+                             f"(Uma assinatura {outra} também não serve aqui.)") from None
         conn = self.p.db()
         if conn.execute("SELECT 1 FROM firmwares WHERE versao = ?", (m["versao"],)).fetchone():
             raise ValueError(f"A versão {m['versao']} já foi publicada. Cada versão nova precisa de um número novo.")

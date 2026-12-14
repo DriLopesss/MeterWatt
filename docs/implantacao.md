@@ -11,6 +11,20 @@ Um servidor só, com três peças: o site (`app`), o servidor de mensagens dos m
 - Portas abertas no firewall do servidor: **80** e **443** (site) e **8883** (medidores). A 1883 fica fechada.
 - Saída para a internet na porta 443 (as notificações vão para os serviços do Google, da Apple, da Mozilla e da Microsoft; a lista está em [`app-celular.md`](app-celular.md)).
 
+## Aviso de servidor fora do ar
+
+O vigia avisa por e-mail quando algo foge do normal, mas só com o servidor de pé. Para saber quando ele **cai** (máquina
+desligada, sem rede, travada), use um serviço de monitoramento de fora com um monitor do tipo *heartbeat*: ele dá um
+endereço só seu e avisa (e-mail, app, Telegram, conforme o serviço) quando os sinais param de chegar.
+
+1. No serviço, crie o monitor com **intervalo de 5 minutos** e uns 10 minutos de tolerância.
+2. No `.env`: `MW_PULSO_URL=https://...` (o endereço que o serviço deu; em produção, só `https://`). Reinicie o app.
+3. A cada 5 minutos, o servidor confere o banco, a conexão com o broker MQTT e o próprio site; só com tudo bem, chama o
+   endereço. Se uma rodada das tarefas falhar, também não chama. O painel de operação mostra o último sinal.
+
+O sinal é um pedido vazio: não leva dado de ninguém. O endereço tem um código secreto e nunca vai para o registro do
+servidor (só o nome do site). Teste desligando o app (`docker compose stop app`) e veja o aviso chegar.
+
 ## Painel de operação
 
 Uma tela no próprio app (Conta > Operação do servidor) com o estado do servidor: medidores online e sem contato, a versão do firmware em cada um e quantos já estão na mais nova publicada, os avisos do vigia dos últimos 30 dias, a idade da cópia de segurança (local e externa), o resultado da conferência diária do banco e o tamanho dele. Não mostra e-mail, nome nem consumo de ninguém.
@@ -94,7 +108,7 @@ O painel só abre numa entrada **com chave de acesso** (passkey) de menos de 12 
 Os medidores perguntam ao servidor, a cada 6 horas, se há versão nova, e só instalam uma versão **assinada pela equipe**, mais nova que a atual, conferindo tamanho e SHA-256 do arquivo. A chave que assina fica **fora do servidor**: quem invadir o servidor não consegue mandar firmware para os medidores.
 
 1. **Uma vez só:** `python tools/assinar_firmware.py gerar-chave ~/chaves-meterwatt`. Guarde a `firmware-privada.pem` com cópia (pendrive ou gerenciador de senhas), nunca no repositório nem no servidor. A pública vai sozinha para `firmware/mwatt_pzem/chave_firmware.h` (commit dela) e a linha `MW_FIRMWARE_CHAVE_PUBLICA=...` vai no `.env`. Grave essa versão em cada medidor pelo USB: os que não têm a chave não atualizam pela internet.
-2. **A cada versão:** aumente `VERSAO_FW` no `.ino`, exporte o binário (Arduino IDE: *Sketch > Export Compiled Binary*) com um `config.h` sem nada de um medidor só (sem `CHAVE_FABRICA`), assine e publique:
+2. **A cada versão:** aumente `VERSAO_FW` no `.ino`, exporte o binário (Arduino IDE: *Sketch > Export Compiled Binary*) com um `config.h` sem nada de um medidor só (sem `CHAVE_FABRICA`) e com `ATUALIZACAO_BANCADA 0` (o `config.h` da bancada não serve: a assinatura da bancada é outra), assine e publique. O `assinar` recusa um binário que não tenha a versão informada dentro (o medidor baixaria a mesma versão para sempre):
    ```bash
    python tools/assinar_firmware.py assinar mwatt_pzem.ino.bin --versao 3.8.1 --chave ~/chaves-meterwatt/firmware-privada.pem
    docker compose cp mwatt_pzem.ino.bin app:/dados/ && docker compose cp mwatt_pzem.ino.bin.manifesto app:/dados/

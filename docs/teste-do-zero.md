@@ -91,6 +91,30 @@ O eletricista liga os bornes de tensão (com disjuntor ou fusível próprio) e p
   novo e veja os minutos guardados voltarem no gráfico de 24 horas.
 - **Celular:** no mesmo Wi-Fi, `http://IP-do-computador:8000`.
 
+## 7. Atualização pela internet (sem fio, sem a rede elétrica)
+
+Testa o firmware 3.8: a placa baixa uma versão nova assinada, confere e troca sozinha. Pode ser feito só com o
+ESP32 no USB, sem o PZEM e sem o eletricista. A chave usada aqui é **só de teste** (fica na pasta `bancada\`) e
+nunca vale num medidor de produção.
+
+1. Se o `config.h` é de antes deste passo, gere de novo e grave o ESP32: `python tools\bancada.py --refazer-config`
+   (o Monitor Serial continua mostrando `MeterWatt v3.8.0`). Pareie como no passo 3.
+2. Com a bancada ligada, no `mwatt_pzem.ino` mude `#define VERSAO_FW "3.8.0"` para `"3.8.1"` e exporte o binário
+   (Arduino IDE: **Sketch > Export Compiled Binary**; o arquivo `mwatt_pzem.ino.bin` aparece na pasta `build`).
+   **Não grave pelo USB.**
+3. Noutro terminal, na pasta do repositório:
+   ```
+   python tools\bancada.py --publicar-teste firmware\mwatt_pzem\build\esp32.esp32.esp32\mwatt_pzem.ino.bin
+   python tools\bancada.py --verificar-agora mw-XXXXXXXXXXXX
+   ```
+   (o id aparece em Medidores; sem o segundo comando, a placa pergunta 2 minutos depois de reiniciar.)
+4. Esperado no Monitor Serial: `Atualizacao: baixando a versao 3.8.1`, a placa reinicia sozinha e volta com
+   `MeterWatt v3.8.1`, conecta e o site mostra a versão nova no cartão do medidor.
+5. Volte `VERSAO_FW` para `"3.8.0"` no `.ino` (não deixe a versão de teste no Git).
+
+Se aparecer `A ASSINATURA NAO CONFERE`, o firmware da placa é de outro computador (outra chave de teste): grave
+de novo pelo USB com o `config.h` daqui. `O servidor respondeu 401`: a placa não está pareada nesta bancada.
+
 ## Se algo der errado
 
 | O que aparece | O que fazer |

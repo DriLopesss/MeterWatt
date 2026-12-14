@@ -144,6 +144,12 @@
     };
     alvo.addEventListener("pointermove", (ev) => { if (ev.pointerType === "mouse") mostrar(ev); });
     alvo.addEventListener("pointerdown", (ev) => { if (ev.pointerType !== "mouse" && mostrar(ev)) dica.esconder(2500); });
+    // Reserva para toque sem Pointer Events de toque (Safari do iOS 12 ou mais antigo; o Firefox controlado pelo
+    // Playwright). Quando os dois chegam, a dica só é mostrada de novo no mesmo lugar.
+    alvo.addEventListener("touchstart", (ev) => {
+      const t = ev.touches[0];
+      if (t && mostrar({ clientX: t.clientX, clientY: t.clientY })) dica.esconder(2500);
+    }, { passive: true });
     alvo.addEventListener("pointerleave", (ev) => { if (ev.pointerType === "mouse") { dica.esconder(); if (sair) sair(); } });
   }
   const diaMes = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;

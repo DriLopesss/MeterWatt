@@ -63,6 +63,21 @@
 #include "ca_raiz.h"
 #include "atualizacao.h"
 #include "chave_firmware.h"
+// Bancada (tools/bancada.py): testar a atualização pela internet com o servidor no computador, sem TLS, com uma
+// chave SÓ DE TESTE e outro texto assinado. Desligado em todo firmware que não sai do bancada.py.
+#ifndef ATUALIZACAO_BANCADA
+#define ATUALIZACAO_BANCADA 0
+#endif
+#ifndef PORTA_ATUALIZACAO_BANCADA
+#define PORTA_ATUALIZACAO_BANCADA 8000
+#endif
+#if ATUALIZACAO_BANCADA
+#if __has_include("chave_firmware_bancada.h")
+#include "chave_firmware_bancada.h"
+#else
+#error "ATUALIZACAO_BANCADA ligada sem a chave de teste: rode python tools/bancada.py --refazer-config"
+#endif
+#endif
 #include <Update.h>
 #include <esp_idf_version.h>
 #include <esp_ota_ops.h>
@@ -303,12 +318,33 @@ uint32_t ultimaVerificacaoAtualizacao = 0;
 bool pedidoVerificarAtualizacao = false;
 bool firmwareMarcadoBom = false;
 
-// Só com a chave pública gravada, a conexão criptografada (servidor na internet) e a senha própria (pareado).
-bool atualizacaoPossivel() {
-  return TEM_CHAVE_FIRMWARE && cfg.porta == 8883 && credencial::usarPropria(cred) && WiFi.status() == WL_CONNECTED;
+// Modo bancada: firmware gravado pelo tools/bancada.py e ligado ao broker sem TLS do computador. Aí a atualização
+// vem por HTTP na rede de casa, conferida com a chave de TESTE e o texto "meterwatt-firmware-bancada". Um firmware
+// assinado na bancada nunca vale num medidor de produção (outra chave, outro texto), e este mesmo firmware, ligado
+// a um servidor de verdade (8883), usa só a chave de produção.
+bool modoBancada() {
+#if ATUALIZACAO_BANCADA
+  return cfg.porta != 8883;
+#else
+  return false;
+#endif
 }
 
-bool lerLinhaHttp(WiFiClientSecure& c, char* buf, size_t tam, uint32_t prazo) {
+// Produção: só com a chave pública gravada, a conexão criptografada (servidor na internet) e a senha própria.
+// Bancada: o servidor do computador confere o id e o segredo guardado no pareamento.
+bool atualizacaoPossivel() {
+  if (WiFi.status() != WL_CONNECTED) return false;
+  if (modoBancada()) return true;
+  return TEM_CHAVE_FIRMWARE && cfg.porta == 8883 && credencial::usarPropria(cred);
+}
+
+// As duas conexões possíveis; só uma é usada (e só a criptografada ocupa memória de TLS ao conectar). Só tipos do
+// núcleo nas assinaturas: a Arduino IDE declara as funções no topo do .ino, antes de qualquer struct daqui.
+Client& conexaoEmUso(WiFiClientSecure& segura, WiFiClient& simples) {
+  return modoBancada() ? (Client&)simples : (Client&)segura;
+}
+
+bool lerLinhaHttp(Client& c, char* buf, size_t tam, uint32_t prazo) {
   size_t n = 0;
   while ((int32_t)(prazo - millis()) > 0) {
     if (!c.available()) {
@@ -327,12 +363,19 @@ bool lerLinhaHttp(WiFiClientSecure& c, char* buf, size_t tam, uint32_t prazo) {
   return false;
 }
 
-// GET https://<servidor>:443<caminho>, entrando com o id e a senha própria. Devolve o status (-1 sem resposta)
-// e o Content-Length em *tamanho (-1 sem ele). Deixa a conexão aberta no corpo da resposta.
-int abrirPedidoHttps(WiFiClientSecure& c, const char* caminho, long* tamanho) {
+// GET https://<servidor>:443<caminho> (na bancada, http://<computador>:8000), entrando com o id e a senha própria.
+// Devolve o status (-1 sem resposta) e o Content-Length em *tamanho (-1 sem ele). Deixa a conexão no corpo da resposta.
+int abrirPedido(WiFiClientSecure& segura, WiFiClient& simples, const char* caminho, long* tamanho) {
   *tamanho = -1;
-  c.setCACert(CA_RAIZ);
-  if (!c.connect(cfg.host, 443)) return -1;
+  Client& c = conexaoEmUso(segura, simples);
+  bool conectou;
+  if (modoBancada()) {
+    conectou = simples.connect(cfg.host, PORTA_ATUALIZACAO_BANCADA);
+  } else {
+    segura.setCACert(CA_RAIZ);
+    conectou = segura.connect(cfg.host, 443);
+  }
+  if (!conectou) return -1;
   char credenciais[96];
   snprintf(credenciais, sizeof(credenciais), "%s:%s", idDispositivo, segredo);
   char b64[140];
@@ -361,7 +404,12 @@ int abrirPedidoHttps(WiFiClientSecure& c, const char* caminho, long* tamanho) {
 // A assinatura ECDSA P-256 do texto do manifesto, com a chave pública de chave_firmware.h.
 bool assinaturaDoFirmwareConfere(const atualizacao::Manifesto& m) {
   char texto[160];
-  atualizacao::textoAssinado(m, texto, sizeof(texto));
+  atualizacao::textoAssinado(m, texto, sizeof(texto), modoBancada());
+#if ATUALIZACAO_BANCADA
+  const uint8_t* chavePublica = modoBancada() ? CHAVE_FIRMWARE_BANCADA : CHAVE_FIRMWARE;
+#else
+  const uint8_t* chavePublica = CHAVE_FIRMWARE;
+#endif
   uint8_t resumo[32], rs[64];
   atualizacao::Sha256 sha;
   atualizacao::sha256Inicio(&sha);
@@ -376,7 +424,7 @@ bool assinaturaDoFirmwareConfere(const atualizacao::Manifesto& m) {
   psa_set_key_usage_flags(&atributos, PSA_KEY_USAGE_VERIFY_HASH);
   psa_set_key_algorithm(&atributos, PSA_ALG_ECDSA(PSA_ALG_SHA_256));
   psa_key_id_t chave = 0;
-  if (psa_import_key(&atributos, CHAVE_FIRMWARE, sizeof(CHAVE_FIRMWARE), &chave) != PSA_SUCCESS) return false;
+  if (psa_import_key(&atributos, chavePublica, sizeof(CHAVE_FIRMWARE), &chave) != PSA_SUCCESS) return false;
   const psa_status_t r = psa_verify_hash(chave, PSA_ALG_ECDSA(PSA_ALG_SHA_256), resumo, sizeof(resumo), rs, sizeof(rs));
   psa_destroy_key(chave);
   return r == PSA_SUCCESS;
@@ -389,7 +437,7 @@ bool assinaturaDoFirmwareConfere(const atualizacao::Manifesto& m) {
   mbedtls_mpi_init(&r);
   mbedtls_mpi_init(&s);
   const bool ok = mbedtls_ecp_group_load(&grupo, MBEDTLS_ECP_DP_SECP256R1) == 0 &&
-                  mbedtls_ecp_point_read_binary(&grupo, &ponto, CHAVE_FIRMWARE, sizeof(CHAVE_FIRMWARE)) == 0 &&
+                  mbedtls_ecp_point_read_binary(&grupo, &ponto, chavePublica, sizeof(CHAVE_FIRMWARE)) == 0 &&
                   mbedtls_mpi_read_binary(&r, rs, 32) == 0 && mbedtls_mpi_read_binary(&s, rs + 32, 32) == 0 &&
                   mbedtls_ecdsa_verify(&grupo, resumo, sizeof(resumo), &ponto, &r, &s) == 0;
   mbedtls_mpi_free(&s);
@@ -402,9 +450,11 @@ bool assinaturaDoFirmwareConfere(const atualizacao::Manifesto& m) {
 
 // Baixa e grava na outra metade da memória. Só troca de firmware se tamanho e SHA-256 baterem com o manifesto.
 bool baixarFirmware(const atualizacao::Manifesto& m) {
-  WiFiClientSecure c;
+  WiFiClientSecure segura;
+  WiFiClient simples;
+  Client& c = conexaoEmUso(segura, simples);
   long tamanho = -1;
-  const int status = abrirPedidoHttps(c, m.caminho, &tamanho);
+  const int status = abrirPedido(segura, simples, m.caminho, &tamanho);
   if (status != 200 || tamanho != (long)m.tamanho) {
     Serial.printf("Atualizacao: o arquivo nao veio (resposta %d, %ld bytes).\n", status, tamanho);
     c.stop();
@@ -470,9 +520,11 @@ void verificarAtualizacaoSePreciso() {
   ultimaTentativaMqtt = 0;
   char caminho[64];
   snprintf(caminho, sizeof(caminho), "/api/firmware/novidade?fw=%s", VERSAO_FW);
-  WiFiClientSecure c;
+  WiFiClientSecure segura;
+  WiFiClient simples;
+  Client& c = conexaoEmUso(segura, simples);
   long tamanho = -1;
-  const int status = abrirPedidoHttps(c, caminho, &tamanho);
+  const int status = abrirPedido(segura, simples, caminho, &tamanho);
   if (status == 204) {
     Serial.println("Atualizacao: nenhuma versao nova.");
     c.stop();

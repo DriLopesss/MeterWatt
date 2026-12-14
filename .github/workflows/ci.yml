@@ -19,8 +19,8 @@ jobs:
     name: Testes do backend
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       # Para testar a senha própria por medidor contra um broker de verdade
@@ -32,12 +32,43 @@ jobs:
         run: python tools/ensaio_completo.py
         timeout-minutes: 10
 
+  navegadores:
+    # O site e o app num navegador de verdade (tools/conferir_front.py, os itens de docs/funcionalidades.md), nos três
+    # motores: Chromium (Chrome, Edge, Android), Firefox e WebKit (o do Safari e de todo navegador do iPhone).
+    # Itens com ferramentas só do Chromium (passkey virtual, processador mais lento) aparecem como pulados nos outros.
+    name: Conferir o site (${{ matrix.navegador }})
+    runs-on: ubuntu-latest
+    # WebKit em investigação (dez/2026): depois de entrar, a página do WebKit do Playwright quebra ("Frame ... is not
+    # from the specified page"). Ele aparece aqui, mas não bloqueia o PR até separar defeito do site de limite da ferramenta.
+    continue-on-error: ${{ matrix.navegador == 'webkit' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        navegador: [chromium, firefox, webkit]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install -r src/requirements.txt playwright==1.63.0
+      - run: python -m playwright install --with-deps ${{ matrix.navegador }}
+      - run: python tools/conferir_front.py --navegador ${{ matrix.navegador }} --fotos fotos
+        timeout-minutes: 30
+      - name: Fotos de cada tela (para olhar quando algo falha)
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: telas-${{ matrix.navegador }}
+          path: fotos
+          retention-days: 7
+          if-no-files-found: ignore
+
   web:
     name: Testes do aplicativo (JavaScript)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
         with:
           node-version: "22"
       # As contas do "E se eu…?" no navegador têm de bater com as do servidor (mesmos casos)
@@ -55,7 +86,7 @@ jobs:
     name: Testes do firmware no computador
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - run: g++ -std=c++11 -Wall -Wextra -Werror -o teste_pzem tests/firmware/teste_pzem_modbus.cpp
       - run: ./teste_pzem
       - run: g++ -std=c++11 -Wall -Wextra -Werror -o teste_fases tests/firmware/teste_fases.cpp
@@ -79,7 +110,7 @@ jobs:
     name: Preparar servidor (Ubuntu)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - run: shellcheck infra/preparar_servidor.sh
       - name: Rodar o script (duas vezes, para ver que pode repetir)
         run: |
@@ -125,12 +156,20 @@ jobs:
       matrix:
         nucleo: ["", "3.2.1"]
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       # O config.h de verdade nunca vai para o GitHub. Para compilar, usa-se o de exemplo.
       - name: Criar config.h a partir do exemplo
         run: |
           cp firmware/mwatt_pzem/config.example.h firmware/mwatt_pzem/config.h
           cp firmware/legado/mwatt/config.example.h firmware/legado/mwatt/config.h
+      # A mesma placa gravada pelo tools/bancada.py: atualização pela internet de teste, com chave descartável.
+      - name: Firmware da bancada (ATUALIZACAO_BANCADA 1)
+        run: |
+          pip install --quiet cryptography
+          mkdir -p ci-bancada && cp -r firmware/mwatt_pzem ci-bancada/mwatt_pzem
+          sed -i 's/#define ATUALIZACAO_BANCADA 0/#define ATUALIZACAO_BANCADA 1/' ci-bancada/mwatt_pzem/config.h
+          grep -q '#define ATUALIZACAO_BANCADA 1' ci-bancada/mwatt_pzem/config.h
+          python3 tools/bancada.py --cabecalho-teste ci-bancada/mwatt_pzem/chave_firmware_bancada.h
       - uses: arduino/compile-sketches@v1
         with:
           cli-compile-flags: |
@@ -148,4 +187,5 @@ jobs:
           sketch-paths: |
             - firmware/mwatt_pzem
             - firmware/legado/mwatt
+            - ci-bancada/mwatt_pzem
           enable-deltas-report: false
