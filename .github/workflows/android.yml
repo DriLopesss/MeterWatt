@@ -90,7 +90,7 @@ jobs:
             echo "(Play Console > Integridade do app) e, para o .apk de teste, também esta acima, separadas por vírgula."
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         if: env.PUBLICAR == 'true'
         with:
           name: meterwatt-android-${{ github.run_number }}
