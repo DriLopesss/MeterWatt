@@ -12,10 +12,17 @@ Um servidor só, com três peças: o site (`app`), o servidor de mensagens dos m
 - Saída para a internet na porta 443 (as notificações vão para os serviços do Google, da Apple, da Mozilla e da Microsoft; a lista está em [`app-celular.md`](app-celular.md)).
 
 ## Passo a passo
-1. Instale o Docker no servidor (docs.docker.com/engine/install) e baixe o código:
+0. **Prepare o servidor novo** (Ubuntu 22.04/24.04 ou Debian 12), como root, com a SUA chave SSH pública (`cat ~/.ssh/id_ed25519.pub` no seu computador; sem ela, `ssh-keygen -t ed25519`):
    ```bash
-   git clone https://github.com/DriLopesss/MeterWatt.git && cd MeterWatt/infra
-   cp .env.exemplo .env
+   curl -fsSLO https://raw.githubusercontent.com/DriLopesss/MeterWatt/main/infra/preparar_servidor.sh
+   less preparar_servidor.sh        # leia antes de rodar como root
+   bash preparar_servidor.sh --chave-ssh "ssh-ed25519 AAAA... voce@computador"
+   ```
+   Ele atualiza o sistema e liga as atualizações de segurança automáticas, cria o usuário `meterwatt` (só entra por chave), instala o Docker oficial, fecha o firewall (só SSH, 80, 443 e 8883), desliga a senha do SSH (só se houver chave cadastrada, para ninguém ficar trancado para fora), liga o fail2ban, cria swap em servidor de 1 GB, limita o tamanho dos registros, baixa o MeterWatt e agenda o reinício mensal do Mosquitto. Pode rodar de novo sem estragar nada. **Antes de fechar a janela do root, abra outra e confira que `ssh meterwatt@SERVIDOR` entra.** Testado a cada mudança numa máquina Ubuntu 24.04 limpa do GitHub.
+1. Entre como `meterwatt` e copie o exemplo da configuração:
+   ```bash
+   cd MeterWatt/infra
+   cp .env.exemplo .env && chmod 600 .env
    ```
 2. Gere a chave e cole no `.env`, em `MW_CHAVE_CRIPTO`:
    ```bash
@@ -43,7 +50,7 @@ Um servidor só, com três peças: o site (`app`), o servidor de mensagens dos m
 
 ## Manutenção
 - **Atualizar:** `git pull && docker compose up -d --build`.
-- **Certificado dos medidores:** o Caddy renova o certificado a cada ~60 dias; o Mosquitto só pega o novo ao reiniciar. Agende uma vez por mês (`crontab -e`):
+- **Certificado dos medidores:** o Caddy renova o certificado a cada ~60 dias; o Mosquitto só pega o novo ao reiniciar. O `preparar_servidor.sh` já agenda isto; sem ele, agende uma vez por mês (`crontab -e`):
   ```
   0 4 1 * * cd /caminho/MeterWatt/infra && docker compose restart mosquitto
   ```

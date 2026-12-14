@@ -74,6 +74,47 @@ jobs:
       - name: Firmware num ESP32 simulado
         run: bash tests/firmware/simulado/rodar.sh
 
+  servidor:
+    # O infra/preparar_servidor.sh rodando de verdade numa máquina Ubuntu 24.04 limpa (a do GitHub), duas vezes.
+    name: Preparar servidor (Ubuntu)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - run: shellcheck infra/preparar_servidor.sh
+      - name: Rodar o script (duas vezes, para ver que pode repetir)
+        run: |
+          ssh-keygen -t ed25519 -N "" -q -f "$RUNNER_TEMP/chave"
+          for vez in 1 2; do
+            sudo bash infra/preparar_servidor.sh --chave-ssh "$(cat "$RUNNER_TEMP/chave.pub")" --teste
+          done
+      - name: Conferir o resultado
+        run: |
+          set -x
+          id meterwatt
+          id -nG meterwatt | grep -qw docker
+          sudo test "$(sudo grep -c . /home/meterwatt/.ssh/authorized_keys)" = 1
+          sudo grep -qxF "$(cat "$RUNNER_TEMP/chave.pub")" /home/meterwatt/.ssh/authorized_keys
+          sudo passwd -S meterwatt | grep -q " L "
+          sudo ufw status verbose | tee ufw.txt
+          grep -q "Default: deny (incoming)" ufw.txt
+          grep -q "8883/tcp" ufw.txt && grep -q "443/tcp" ufw.txt && ! grep -q "1883" ufw.txt
+          sudo sshd -T > sshd.txt
+          grep -qx "passwordauthentication no" sshd.txt
+          grep -qx "kbdinteractiveauthentication no" sshd.txt
+          grep -qx "permitrootlogin without-password" sshd.txt
+          grep -qx "maxauthtries 3" sshd.txt
+          grep -q 'Automatic-Reboot "true"' /etc/apt/apt.conf.d/52meterwatt-upgrades
+          grep -q 'Unattended-Upgrade "1"' /etc/apt/apt.conf.d/20auto-upgrades
+          sudo grep -q "maxretry = 5" /etc/fail2ban/jail.d/meterwatt.local
+          test "$(sudo crontab -u meterwatt -l | grep -c 'restart mosquitto')" = 1
+          sudo test -f /home/meterwatt/MeterWatt/infra/docker-compose.yml
+          sudo -u meterwatt docker compose version
+      - name: Recusa o que não devia aceitar
+        run: |
+          ! sudo bash infra/preparar_servidor.sh --chave-ssh "isto nao e chave" --teste
+          ! sudo bash infra/preparar_servidor.sh --usuario "Root;rm" --teste
+          ! bash infra/preparar_servidor.sh --teste        # sem root
+
   firmware:
     # O núcleo mais novo (ESP-IDF 6, mbedTLS 4: só a API PSA) e o 3.2.1 (ESP-IDF 5.4, mbedTLS 3): a conferência da
     # assinatura do firmware tem um caminho para cada um, e quem tem a Arduino IDE pode estar em qualquer dos dois.
