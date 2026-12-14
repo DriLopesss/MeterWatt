@@ -504,6 +504,23 @@ MIGRACOES = [
         instante REAL NOT NULL
     ) WITHOUT ROWID;
     """,
+    # 26: erros de JavaScript no navegador das pessoas (erros_app.py), agrupados; 30 dias, no máximo 500 linhas.
+    """
+    CREATE TABLE erros_app (
+        assinatura TEXT PRIMARY KEY,
+        mensagem TEXT NOT NULL,
+        arquivo TEXT NOT NULL,
+        linha INTEGER NOT NULL,
+        coluna INTEGER NOT NULL,
+        rota TEXT NOT NULL,
+        navegador TEXT NOT NULL,
+        versao TEXT NOT NULL,
+        primeira REAL NOT NULL,
+        ultima REAL NOT NULL,
+        vezes INTEGER NOT NULL
+    ) WITHOUT ROWID;
+    CREATE INDEX erros_app_ultima ON erros_app(ultima);
+    """,
 ]
 
 

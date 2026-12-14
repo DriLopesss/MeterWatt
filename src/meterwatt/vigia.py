@@ -50,6 +50,10 @@ REGRAS = {
         "O envio da cópia para fora do servidor (ou o teste semanal de restauração dela) falhou. Enquanto isso, as cópias "
         "só existem no próprio servidor.\n\nO que olhar: as linhas \"Cópia externa\" e \"NÃO foi para fora\" do registro "
         "e o arquivo backup-remoto.json na pasta de dados (o último erro). Teste com: python -m meterwatt --conferir-externo")),
+    "erros_app": (30, 3600, "O app está dando erro no navegador das pessoas", (
+        "Chegaram {n} erros de JavaScript do app em {janela}, somando todos os navegadores. Costuma ser uma versão nova com "
+        "defeito num navegador que não foi testado.\n\nO que olhar: Conta > Operação do servidor, \"Erros no app\" (a "
+        "mensagem, a linha do código, a tela e o navegador de cada um).")),
     "host": (200, 15 * 60, "Muitos pedidos com endereço desconhecido", (
         "Chegaram {n} pedidos com um nome de site desconhecido no cabeçalho Host em {janela} (todos recusados). Pode ser "
         "varredura automática ou tentativa de DNS rebinding.\n\nO que olhar: as linhas \"Host desconhecido\" do registro.")),

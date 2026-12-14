@@ -350,6 +350,13 @@ def criar_app(plataforma):
 
     relatorios_csp = {}
 
+    @app.post("/api/erros-app")
+    def erros_do_app():
+        """Erros de JavaScript do app (erros_app.py). Sem sessão de propósito: o app manda sem cookie."""
+        dados = request.get_json(silent=True) if (request.content_length or 0) <= 4096 else None
+        plataforma.erros_app.registrar(dados, chave_de_rede(ip()), request.headers.get("User-Agent"))
+        return Response(status=204)
+
     @app.post("/api/csp")
     def relatorio_csp():
         """Onde o navegador avisa que a CSP bloqueou algo (um script injetado, por exemplo). Só vai para o registro

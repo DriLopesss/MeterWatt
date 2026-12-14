@@ -135,6 +135,7 @@ class Operacao:
                          "mais_nova": mais_nova["versao"] if mais_nova else None,
                          "atualizados": versoes.get(mais_nova["versao"], 0) if mais_nova else None},
             "avisos": avisos, "avisos_dias": AVISOS_DIAS,
+            "erros_app": self.p.erros_app.lista(),
             "banco": {"tamanho_mb": round(tamanho / 1e6, 1), "alerta_mb": cfg.banco_alerta_mb,
                       "conferencia": conferencia, "conferido_ha_h": horas(conferida_em)},
             "copias": {"automaticas": cfg.backup_automatico, "quantidade": len(copias),

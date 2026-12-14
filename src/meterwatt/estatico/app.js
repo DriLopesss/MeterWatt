@@ -93,6 +93,40 @@ class ErroApi extends Error {
   }
 }
 
+/* Erros do app: vão para o servidor (erros_app.py) e aparecem no painel de operação. Sem cookie (não ligam o erro a
+ * uma conta), só dos scripts do próprio site, no máximo 5 por página aberta e cada um uma vez. */
+const errosDoApp = (() => {
+  const vistos = new Set();
+  let enviados = 0;
+  function relatar(mensagem, arquivo, linha, coluna) {
+    if (enviados >= 5 || !mensagem) return;
+    let caminho = null;
+    try {
+      const u = new URL(arquivo, location.href);
+      if (u.origin === location.origin) caminho = u.pathname;
+    } catch { /* sem arquivo */ }
+    if (!caminho || !/^\/(estatico\/[a-z0-9-]+\.js|sw\.js)$/.test(caminho)) return;     // extensão ou script de fora
+    const chave = `${mensagem}|${caminho}|${linha}`;
+    if (vistos.has(chave)) return;
+    vistos.add(chave);
+    enviados++;
+    const rota = (location.hash.slice(1).split("/")[0] || "inicio").toLowerCase().slice(0, 30);   // nunca o token do link
+    fetch("/api/erros-app", {
+      method: "POST", credentials: "omit", keepalive: true, headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mensagem: String(mensagem).slice(0, 300), arquivo: caminho, linha: linha | 0, coluna: coluna | 0,
+        rota: /^[a-z0-9-]*$/.test(rota) ? rota : "", versao: (estado.info && estado.info.versao) || "" }),
+    }).catch(() => {});
+  }
+  addEventListener("error", (ev) => relatar(ev.message, ev.filename, ev.lineno, ev.colno));
+  addEventListener("unhandledrejection", (ev) => {
+    const r = ev.reason;
+    if (r instanceof ErroApi) return;                    // resposta do servidor ou sem conexão: já aparece na tela
+    const m = String((r && r.stack) || "").match(/(https?:\/\/[^\s)]+?):(\d+):(\d+)/);
+    relatar(`Promessa sem tratamento: ${(r && r.message) || r}`, m ? m[1] : "", m ? +m[2] : 0, m ? +m[3] : 0);
+  });
+  return { relatar };
+})();
+
 const LEITURAS_DA_CASA = [/^\/api\/medidores(\/[A-Za-z0-9_-]+\/historico)?(\?|$)/, /^\/api\/(meta|fantasma|agora\/partes|relatorios)(\/|\?|$)/,
   /^\/api\/consumo\/(dias|horas)(\?|$)/];
 const casaLeitura = (caminho) => LEITURAS_DA_CASA.some((r) => r.test(caminho));
@@ -3126,6 +3160,13 @@ function desenharOperacao(d) {
   $("#op-avisos").replaceChildren(...(d.avisos.length
     ? d.avisos.map((a) => el("li", {}, el("span", {}, a.assunto), el("span", { class: "dica" }, quando(a.quando))))
     : [el("li", { class: "dica" }, "Nenhum aviso. Cada um também vai por e-mail para MW_EMAIL_SEGURANCA.")]));
+
+  const ea = d.erros_app;
+  $("#op-erros-titulo").textContent = `Erros no app (últimos ${ea.dias} dias${ea.total ? `, ${ea.total} no total` : ""})`;
+  $("#op-erros").replaceChildren(...(ea.erros.length
+    ? ea.erros.map((e) => el("li", {}, el("span", {}, el("strong", {}, `${e.vezes}×`), " ", e.mensagem),
+      el("span", { class: "dica" }, `${e.onde}, tela ${e.tela || "?"}, ${e.navegador}${e.versao ? `, app ${e.versao}` : ""}, último ${quando(e.ultima)}`)))
+    : [el("li", { class: "dica" }, "Nenhum erro de JavaScript no navegador das pessoas.")]));
 
   $("#op-offline").replaceChildren(...(m.offline_lista.length
     ? m.offline_lista.map((o) => el("li", {}, el("code", {}, o.id),
