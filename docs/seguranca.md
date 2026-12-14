@@ -107,6 +107,7 @@ O que está no código (`src/meterwatt`) e o que ainda falta para receber client
 
 ## Cópias de segurança
 - Diárias, compactadas e cifradas com a `MW_CHAVE_CRIPTO` (arquivo com permissão 600). Restaurar nunca sobrescreve o banco em uso.
+- Formato 2 (dez/2026): cifradas em blocos de ~4 MB (Fernet em cada um), com o número do bloco e a marca de último dentro da parte cifrada. Bloco faltando, trocado de lugar, a mais ou arquivo cortado é recusado na restauração, que apaga o que gravou pela metade. Memória constante (veja `docs/capacidade.md`). O formato 1 continua restaurando.
 - Levar as cópias para fora do servidor é tarefa de quem opera (veja `docs/implantacao.md`).
 
 ## Ainda falta
