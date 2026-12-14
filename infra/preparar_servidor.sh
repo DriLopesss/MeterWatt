@@ -195,14 +195,16 @@ passo "6/6 MeterWatt"
 if [ "$CLONAR" -eq 1 ]; then
   if [ ! -d "$CASA/MeterWatt/.git" ]; then
     # Da pasta do usuário: o git do usuário novo não pode depender da pasta onde o root estava (pode ser fechada).
-    ( cd "$CASA" && sudo -u "$USUARIO" -H git clone -q "$REPOSITORIO" "$CASA/MeterWatt" )
+    ( cd "$CASA" && sudo -u "$USUARIO" -H env -u XDG_CONFIG_HOME git clone -q "$REPOSITORIO" "$CASA/MeterWatt" )
   else
     echo "O repositório já está em $CASA/MeterWatt (não mexi)."
   fi
 fi
 # O Caddy renova o certificado a cada ~60 dias; o Mosquitto só lê o novo quando reinicia.
 TAREFA="0 4 1 * * cd $CASA/MeterWatt/infra && docker compose restart mosquitto >/dev/null 2>&1"
-( crontab -u "$USUARIO" -l 2>/dev/null | grep -vF "docker compose restart mosquitto"; echo "$TAREFA" ) | crontab -u "$USUARIO" -
+# Usuário novo não tem crontab: "crontab -l" falha, e com pipefail isso pararia o script.
+OUTRAS=$(crontab -u "$USUARIO" -l 2>/dev/null | grep -vF "docker compose restart mosquitto" || true)
+printf '%s\n%s\n' "$OUTRAS" "$TAREFA" | sed '/^$/d' | crontab -u "$USUARIO" -
 
 passo "Pronto"
 cat <<FIM
