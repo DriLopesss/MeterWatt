@@ -32,6 +32,34 @@ jobs:
         run: python tools/ensaio_completo.py
         timeout-minutes: 10
 
+  navegadores:
+    # O site e o app num navegador de verdade (tools/conferir_front.py, os itens de docs/funcionalidades.md), nos três
+    # motores: Chromium (Chrome, Edge, Android), Firefox e WebKit (o do Safari e de todo navegador do iPhone).
+    # Itens com ferramentas só do Chromium (passkey virtual, processador mais lento) aparecem como pulados nos outros.
+    name: Conferir o site (${{ matrix.navegador }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        navegador: [chromium, firefox, webkit]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install -r src/requirements.txt playwright==1.63.0
+      - run: python -m playwright install --with-deps ${{ matrix.navegador }}
+      - run: python tools/conferir_front.py --navegador ${{ matrix.navegador }} --fotos fotos
+        timeout-minutes: 20
+      - name: Fotos de cada tela (para olhar quando algo falha)
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: telas-${{ matrix.navegador }}
+          path: fotos
+          retention-days: 7
+          if-no-files-found: ignore
+
   web:
     name: Testes do aplicativo (JavaScript)
     runs-on: ubuntu-latest

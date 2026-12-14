@@ -8,6 +8,7 @@ nova, as mesmas telas com dados no modo demonstração, o celular e a acessibili
     python tools/conferir_front.py               # tudo
     python tools/conferir_front.py --so F2       # só os itens que começam com F2
     python tools/conferir_front.py --fotos pasta # guarda uma foto de cada tela
+    python tools/conferir_front.py --navegador firefox   # ou webkit (o motor do Safari)
 
 Precisa de: pip install playwright (e o Chromium dele). Sai com erro se algum item falhar.
 """
@@ -26,6 +27,9 @@ from playwright.sync_api import sync_playwright
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SENHA = "Tomada-azul-2026-teste"
+# Usam ferramentas que só o Chromium tem (autenticador virtual de passkeys, processador mais lento): nos outros
+# navegadores, aparecem como "pulado", não como falha.
+SO_CHROMIUM = {"F26", "F27", "F29", "F64"}
 ROTAS_APP = ["painel", "medidores", "aparelhos", "economia", "seguranca", "privacidade", "conta", "avisos", "plano",
              "relatorio", "compartilhar", "integracao"]
 
@@ -37,14 +41,17 @@ def porta_livre():
 
 
 class Conferencia:
-    def __init__(self, filtro, fotos):
-        self.filtro, self.fotos = filtro, fotos
+    def __init__(self, filtro, fotos, pular=()):
+        self.filtro, self.fotos, self.pular = filtro, fotos, set(pular)
         self.resultados = []
         self.erros_js = []
 
     def item(self, codigo, descricao):
         def decorador(funcao):
             if self.filtro and not codigo.startswith(self.filtro):
+                return funcao
+            if codigo in self.pular:
+                self.resultados.append((codigo, descricao, None, "só no Chromium"))
                 return funcao
             antes = len(self.erros_js)
             try:
@@ -68,6 +75,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--so", default="", help="só os itens cujo código começa com isto (ex.: F3)")
     ap.add_argument("--fotos", default=None, help="pasta para guardar uma foto de cada tela")
+    ap.add_argument("--navegador", choices=["chromium", "firefox", "webkit"], default="chromium",
+                    help="motor do navegador (webkit é o do Safari)")
     args = ap.parse_args()
 
     pasta = tempfile.mkdtemp(prefix="meterwatt-front-")
@@ -89,9 +98,9 @@ def main():
                 time.sleep(0.3)
         else:
             raise SystemExit("O servidor não subiu.")
-        c = Conferencia(args.so, args.fotos)
+        c = Conferencia(args.so, args.fotos, () if args.navegador == "chromium" else SO_CHROMIUM)
         with sync_playwright() as pw:
-            navegador = pw.chromium.launch()
+            navegador = getattr(pw, args.navegador).launch()
             def tornar_admin(email):     # como quem opera o servidor faria, pela linha de comando
                 subprocess.run([sys.executable, "-m", "meterwatt", "--admin", email], cwd=os.path.join(RAIZ, "src"), env=env,
                                check=True, capture_output=True, timeout=60)
@@ -106,10 +115,14 @@ def main():
     c.resultados.append(("F63", "Nenhuma violação da CSP (nem dos Trusted Types) durante a conferência", not bloqueios,
                          " | ".join(bloqueios[:3])))
 
-    falhas = [r for r in c.resultados if not r[2]]
+    falhas = [r for r in c.resultados if r[2] is False]
+    pulados = [r for r in c.resultados if r[2] is None]
     for codigo, descricao, ok, erro in c.resultados:
-        print(f"{'ok   ' if ok else 'FALHA'} {codigo}  {descricao}{'' if ok else '  -> ' + erro}")
-    print(f"\n{len(c.resultados) - len(falhas)} de {len(c.resultados)} itens certos. Registro do servidor: {registro.name}")
+        rotulo = "ok   " if ok else ("pulei" if ok is None else "FALHA")
+        print(f"{rotulo} {codigo}  {descricao}{'' if ok else '  -> ' + erro}")
+    feitos = len(c.resultados) - len(pulados)
+    print(f"\n{args.navegador}: {feitos - len(falhas)} de {feitos} itens certos"
+          f"{f' ({len(pulados)} só no Chromium, pulados)' if pulados else ''}. Registro do servidor: {registro.name}")
     sys.exit(1 if falhas else 0)
 
 
@@ -127,6 +140,8 @@ def link_do_email(caixa, assunto, rota, esperar=8.0):
 
 
 def nova_pagina(c, navegador, **opcoes):
+    if navegador.browser_type.name == "firefox":
+        opcoes.pop("is_mobile", None)          # o Firefox do Playwright não emula celular; o toque e a tela continuam
     contexto = navegador.new_context(**opcoes)
     # O container do teste tem poucos núcleos e o app desligaria os efeitos pesados ("aparelho fraco"):
     # finge um computador comum, para conferir os efeitos também.
@@ -288,7 +303,11 @@ def conferir(c, navegador, url, caixa, tornar_admin=lambda email: None):
             if p.get_attribute("#papel-de-parede", "data-desfeitos"):
                 break
             p.wait_for_timeout(250)
-        assert p.get_attribute("#papel-de-parede", "data-desfeitos"), "nenhum objeto do fundo respondeu ao clique"
+        if not p.get_attribute("#papel-de-parede", "data-desfeitos"):
+            estado = p.evaluate("() => ({leve: document.documentElement.className, lembrado: localStorage.getItem('mw-fx-leve'), "
+                                "objetos: document.getElementById('papel-de-parede').dataset.objetos, "
+                                "todos: document.getElementById('papel-de-parede').dataset.todos})")
+            raise AssertionError(f"nenhum objeto do fundo respondeu ao clique ({estado})")
         antes = int(p.get_attribute("#papel-de-parede", "data-objetos"))
         p.wait_for_timeout(3500)
         assert int(p.get_attribute("#papel-de-parede", "data-objetos")) > antes, "o objeto desfeito não voltou"
