@@ -94,6 +94,9 @@ def main(argv=None):
     ap.add_argument("--percentual-firmware", nargs=2, metavar=("VERSAO", "PERCENTUAL"), help="muda o percentual de uma versão e sai")
     ap.add_argument("--retirar-firmware", metavar="VERSAO", help="para de oferecer uma versão (os que já instalaram ficam nela) e sai")
     ap.add_argument("--firmwares", action="store_true", help="lista as versões publicadas e sai")
+    ap.add_argument("--admin", metavar="EMAIL", help="dá a uma conta o painel de operação (só abre entrando com chave de acesso) e sai")
+    ap.add_argument("--tirar-admin", metavar="EMAIL", help="tira o painel de operação de uma conta e sai")
+    ap.add_argument("--admins", action="store_true", help="lista as contas com o painel de operação e sai")
     args = ap.parse_args(argv)
     if args.gerar_chave:
         print(config.gerar_chave())
@@ -202,6 +205,19 @@ def main(argv=None):
         except (ValueError, OSError) as erro:
             print(erro, file=sys.stderr)
             return 2
+        return 0
+    if args.admin or args.tirar_admin or args.admins:
+        if args.admins:
+            for a in plataforma.operacao.administradores():
+                print(f"{a['email']}  {a['passkeys']} chave(s) de acesso" + ("" if a["passkeys"] else "  (sem chave: o painel não abre)"))
+            return 0
+        try:
+            plataforma.operacao.marcar_admin(args.admin or args.tirar_admin, ligar=bool(args.admin))
+        except ValueError as erro:
+            print(erro, file=sys.stderr)
+            return 2
+        print("Pronto. O painel fica em Conta > Operação do servidor e só abre entrando com chave de acesso."
+              if args.admin else "Pronto. A conta não vê mais o painel de operação.")
         return 0
     if args.medidores_fabrica:
         for m in plataforma.medidores.lista_de_fabrica():

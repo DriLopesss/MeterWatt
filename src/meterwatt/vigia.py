@@ -77,6 +77,10 @@ class Vigia:
         if not contagem.esgotado("todos", agora) or self.avisos.esgotado(tipo, agora):
             return
         self.avisos.registrar(tipo, agora)
+        try:
+            self.p.operacao.anotar_aviso(tipo)          # para o painel de operação
+        except Exception:
+            log.exception("Vigia: não deu para anotar o aviso")
         maximo, janela, assunto, texto = regra
         corpo = texto.format(n=maximo if maximo > 1 else 1, janela=_janela(janela))
         log.warning("Vigia: %s (%s)", assunto, tipo)
@@ -116,6 +120,10 @@ class Vigia:
             achados["copia_externa_horas"] = None if not envio else round((self.p.agora() - envio) / 3600, 1)
             if not envio or self.p.agora() - envio > limite * 3600:
                 self.notar("backup_remoto_falhou")
+        try:                       # por último: com o banco com defeito, gravar pode falhar, e os avisos já saíram
+            self.p.operacao.guardar("conferencia_banco", achados)
+        except Exception:
+            log.exception("Banco: não deu para guardar a conferência para o painel de operação")
         return achados
 
     def esperar_envios(self, tempo=5):

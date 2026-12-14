@@ -120,6 +120,7 @@ def iniciar(plataforma):
             log.warning("MQTT recusou a conexão (código %s)", codigo)
             return
         log.info("MQTT conectado em %s:%s", cfg.mqtt_host, cfg.mqtt_porta)
+        plataforma.mqtt_conectado = True
         if credenciais:
             c.subscribe(RESPOSTA, 1)
             credenciais._enviar(comandos_de_preparo(cfg), "preparo")   # os tópicos são assinados quando o broker responder
@@ -147,7 +148,11 @@ def iniciar(plataforma):
         except Exception:   # uma mensagem ruim nunca derruba o cliente
             log.exception("Falha ao processar mensagem em %s", msg.topic)
 
+    def ao_desconectar(*_a):
+        plataforma.mqtt_conectado = False
+
     cliente.on_connect = ao_conectar
+    cliente.on_disconnect = ao_desconectar
     cliente.on_message = ao_receber
     cliente.reconnect_delay_set(min_delay=1, max_delay=30)
     cliente.connect_async(cfg.mqtt_host, cfg.mqtt_porta)

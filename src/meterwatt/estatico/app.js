@@ -166,15 +166,15 @@ function formulario(form, enviar) {
 /* ------------------------------------------------------------------ rotas */
 
 const ROTAS_PUBLICAS = new Set(["entrar", "cadastro", "enviado", "confirmar", "esqueci", "redefinir", "2fa"]);
-const ROTAS_APP = new Set(["painel", "medidores", "aparelhos", "economia", "conta", "avisos", "plano", "pagamento-teste", "seguranca", "privacidade", "relatorio", "compartilhar", "integracao"]);
+const ROTAS_APP = new Set(["painel", "medidores", "aparelhos", "economia", "conta", "avisos", "plano", "pagamento-teste", "seguranca", "privacidade", "relatorio", "compartilhar", "integracao", "operacao"]);
 // No celular, estas telas ficam dentro da aba "Conta".
-const DENTRO_DE_CONTA = new Set(["conta", "seguranca", "privacidade", "plano", "avisos", "pagamento-teste", "compartilhar", "integracao"]);
+const DENTRO_DE_CONTA = new Set(["conta", "seguranca", "privacidade", "plano", "avisos", "pagamento-teste", "compartilhar", "integracao", "operacao"]);
 const ROTAS_INICIO = new Set(["inicio", "fila", "convite", "sair-da-fila"]);
 const DOCUMENTOS = new Set(["politica", "termos", "excluir-conta"]);
 const TITULOS = { entrar: "Entrar", cadastro: "Criar conta", painel: "Painel", medidores: "Medidores", seguranca: "Segurança",
   privacidade: "Privacidade", politica: "Política de privacidade", termos: "Termos de uso", "2fa": "Verificação",
   inicio: "Energia que você enxerga", fila: "Lista de espera", "sair-da-fila": "Sair da lista", aparelhos: "Aparelhos",
-  avisos: "Avisos", plano: "Plano", relatorio: "Relatório do mês", compartilhar: "Compartilhar a casa", integracao: "Home Assistant", "pagamento-teste": "Pagamento de teste", economia: "E se eu…?", conta: "Conta",
+  avisos: "Avisos", plano: "Plano", relatorio: "Relatório do mês", compartilhar: "Compartilhar a casa", integracao: "Home Assistant", operacao: "Operação do servidor", "pagamento-teste": "Pagamento de teste", economia: "E se eu…?", conta: "Conta",
   "excluir-conta": "Excluir a conta" };
 
 function ir(rota) {
@@ -251,7 +251,7 @@ async function mostrar() {
 
   const telas = { painel: telaPainel, medidores: telaMedidores, seguranca: telaSeguranca, privacidade: telaPrivacidade,
     aparelhos: telaAparelhos, avisos: telaAvisos, plano: telaPlano, "pagamento-teste": () => telaPagamentoTeste(token),
-    economia: () => telaEconomia(token), conta: telaConta, relatorio: () => telaRelatorio(token), compartilhar: () => telaCompartilhar(token), integracao: telaIntegracao,
+    economia: () => telaEconomia(token), conta: telaConta, relatorio: () => telaRelatorio(token), compartilhar: () => telaCompartilhar(token), integracao: telaIntegracao, operacao: telaOperacao,
     inicio: telaInicio, fila: () => telaFila(token), "sair-da-fila": () => { estado.tokenFila = token; },
     confirmar: () => confirmarEmail(token), redefinir: () => telaRedefinir(token), "2fa": tela2fa };
   if (DOCUMENTOS.has(alvo)) return mostrarDocumento(alvo, raiz);
@@ -2991,6 +2991,7 @@ function telaConta() {
   const cobranca = estado.info && estado.info.plano;
   $("#conta-plano-atual").textContent = cobranca && !cobranca.disponivel ? "sem cobrança por enquanto" : eu.plano === "casa" ? "plano Casa" : "plano grátis";
   const casas = (eu.casas || []).length;
+  $("#conta-operacao").hidden = !eu.admin;
   $("#conta-compartilhar").textContent = casas ? `você vê ${casas === 1 ? "1 outra casa" : `${casas} outras casas`}` : "alguém da família vê o painel";
 }
 
@@ -3076,6 +3077,86 @@ function baixarQualidade(r) {
 }
 
 /* ------------------------------------------------------------------ Home Assistant */
+
+/* ------------------------------------------------------------------ operação do servidor (só administradores) */
+
+function duracao(segundos) {
+  if (segundos === null || segundos === undefined) return "nunca";
+  if (segundos < 90) return `${Math.round(segundos)} s`;
+  if (segundos < 5400) return `${Math.round(segundos / 60)} min`;
+  if (segundos < 172800) return `${fmt.num(segundos / 3600, segundos < 36000 ? 1 : 0)} h`;
+  return `${Math.round(segundos / 86400)} dias`;
+}
+
+async function telaOperacao() {
+  let d;
+  try {
+    d = await api("GET", "/api/operacao");
+  } catch (e) {
+    if (e.codigo !== "precisa_passkey") throw e;
+    $("#op-conteudo").hidden = true;
+    $("#op-precisa").hidden = false;
+    $("#op-precisa-texto").textContent = e.message;
+    return;
+  }
+  $("#op-precisa").hidden = true;
+  $("#op-conteudo").hidden = false;
+  desenharOperacao(d);
+}
+
+function desenharOperacao(d) {
+  const m = d.medidores, f = d.firmware, c = d.copias, b = d.banco;
+  // Cada número diz em palavras se está bem: a cor só acompanha.
+  const tile = (titulo, valor, detalhe, bem) => el("li", { class: `op-numero ${bem ? "op-bem" : "op-atencao"}` },
+    el("span", { class: "op-titulo" }, titulo), el("strong", {}, valor),
+    el("span", { class: "op-detalhe" }, (bem ? "" : "Atenção: ") + detalhe));
+  const copiaH = c.mais_nova_horas;
+  $("#op-numeros").replaceChildren(
+    tile("Medidores online", `${m.online} de ${m.total}`,
+      !m.total ? "nenhum medidor pareado" : m.offline ? `${m.offline} sem contato` : "todos conectados", m.offline === 0),
+    tile("Firmware", f.mais_nova ? `${f.atualizados} de ${m.total}` : "—",
+      f.mais_nova ? `na versão ${f.mais_nova}` : "nenhuma versão publicada", !f.mais_nova || f.atualizados === m.total),
+    tile("Cópia mais nova", !c.automaticas ? "desligada" : copiaH === null ? "nenhuma" : `há ${duracao(copiaH * 3600)}`,
+      c.automaticas ? `${c.quantidade} guardada(s), limite ${c.limite_horas} h` : "ligue MW_BACKUP_AUTOMATICO",
+      c.automaticas && copiaH !== null && copiaH <= c.limite_horas),
+    tile("Banco", `${fmt.num(b.tamanho_mb, 1)} MB`, `aviso em ${b.alerta_mb} MB`, b.tamanho_mb < b.alerta_mb));
+
+  $("#op-avisos-titulo").textContent = `Avisos do vigia (últimos ${d.avisos_dias} dias)`;
+  const quando = (iso) => new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  $("#op-avisos").replaceChildren(...(d.avisos.length
+    ? d.avisos.map((a) => el("li", {}, el("span", {}, a.assunto), el("span", { class: "dica" }, quando(a.quando))))
+    : [el("li", { class: "dica" }, "Nenhum aviso. Cada um também vai por e-mail para MW_EMAIL_SEGURANCA.")]));
+
+  $("#op-offline").replaceChildren(...(m.offline_lista.length
+    ? m.offline_lista.map((o) => el("li", {}, el("code", {}, o.id),
+      el("span", { class: "dica" }, `${o.sem_contato_s === null ? "nunca mandou leitura" : `sem contato há ${duracao(o.sem_contato_s)}`}${o.fw ? `, firmware ${o.fw}` : ""}`)))
+    : [el("li", { class: "dica" }, m.total ? "Todos os medidores mandaram leitura nos últimos segundos." : "Nenhum medidor pareado.")]));
+  if (m.offline > m.offline_lista.length) $("#op-offline").append(el("li", { class: "dica" }, `e mais ${m.offline - m.offline_lista.length}`));
+
+  $("#op-versoes tbody").replaceChildren(...(f.versoes.length
+    ? f.versoes.map((v) => el("tr", {}, el("td", {}, el("code", {}, v.versao === "?" ? "desconhecida" : v.versao)), el("td", {}, String(v.medidores))))
+    : [el("tr", {}, el("td", { colspan: "2", class: "dica" }, "Nenhum medidor."))]));
+  $("#op-publicadas").replaceChildren(...(f.publicadas.length
+    ? f.publicadas.map((p) => el("li", {}, el("span", {}, "Publicada ", el("code", {}, p.versao)),
+      el("span", { class: "dica" }, p.retirado ? "retirada" : `oferecida a ${p.percentual}% dos medidores, ${p.medidores_com_ela} já nela`)))
+    : [el("li", { class: "dica" }, "Nenhuma versão publicada pela internet (python -m meterwatt --publicar-firmware).")]));
+
+  const linha = (termo, valor) => [el("dt", {}, termo), el("dd", {}, valor)];
+  const conf = b.conferencia, ext = c.externa, s = d.servidor;
+  $("#op-banco").replaceChildren(
+    ...linha("Conferência diária", conf ? `${conf.integro ? "banco inteiro" : "DEFEITO encontrado"}, há ${duracao(b.conferido_ha_h * 3600)}` : "ainda não rodou"),
+    ...linha("Cópia externa", !ext ? "não configurada (MW_BACKUP_S3_*)"
+      : ext.envio_horas === null ? "nenhuma enviada ainda" : `enviada há ${duracao(ext.envio_horas * 3600)}`),
+    ...(ext ? linha("Teste de restauração", ext.conferencia_horas === null ? "ainda não rodou" : `há ${duracao(ext.conferencia_horas * 3600)}`) : []),
+    ...(ext && ext.ultimo_erro ? linha("Último erro", ext.ultimo_erro) : []));
+  $("#op-servidor").replaceChildren(
+    ...linha("Versão", `${s.versao} (${s.modo})`),
+    ...linha("Ligado há", duracao(s.ligado_ha_s)),
+    ...linha("MQTT", s.mqtt),
+    ...linha("E-mails na fila", String(s.emails_na_fila)),
+    ...linha("Contas", `${d.contas.total} (${d.contas.com_medidor} com medidor)`));
+  $("#op-quando").textContent = `Atualizado às ${new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`;
+}
 
 async function telaIntegracao() {
   $("#ha-nova").hidden = true;
@@ -3579,6 +3660,7 @@ async function iniciar() {
   ligarContasLuz();
   ligarCompartilhar();
   ligarIntegracao();
+  $("#op-atualizar").addEventListener("click", () => telaOperacao().catch((e) => avisar(e.message, true)));
   ligarSeguranca();
   ligarPrivacidade();
   ligarInicio();

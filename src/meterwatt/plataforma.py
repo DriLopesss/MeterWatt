@@ -28,6 +28,8 @@ class Plataforma:
                 pass
 
         self._fila_emails = None
+        self.mqtt_conectado = None        # None = sem MQTT neste processo; True/False = estado da conexão
+        self.ligado_em = self.agora()
         self._trava_emails = threading.Lock()
 
         # Trocado pelo cliente MQTT quando ele conecta (veja mqtt.py).
@@ -68,6 +70,7 @@ class Plataforma:
         from .passkeys import Passkeys
         from .vigia import Vigia
         from .firmware import Firmware
+        from .operacao import Operacao
         from .vazadas import SenhasVazadas
         from .medidores import Medidores
         from .notificacoes import Notificacoes
@@ -91,6 +94,7 @@ class Plataforma:
         self.passkeys = Passkeys(self)
         self.vigia = Vigia(self)
         self.firmware = Firmware(self)
+        self.operacao = Operacao(self)
         self.notificacoes = Notificacoes(self)
         self.vazadas = SenhasVazadas(cfg.senhas_vazadas)
 

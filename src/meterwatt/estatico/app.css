@@ -1191,3 +1191,24 @@ body.vendo-outra-casa .so-da-casa{display:none}
 .cilindro-resumo{font:500 .82rem var(--f-numero);color:var(--suave);min-width:14ch;text-align:center}
 .fx-parado .cilindro{transition:none}
 @media print{.abertura,.raio-x,.papel-de-parede,.hiperespaco{display:none!important}}
+
+/* ---------- operação do servidor (administradores) ---------- */
+.operacao{display:grid;gap:18px;max-width:52rem}
+.operacao h1{margin:0}
+.op-conteudo{display:grid;gap:18px}
+.op-numeros{list-style:none;margin:0;padding:0;display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(11rem,1fr))}
+.op-numero{background:var(--painel);border:1px solid var(--linha);border-left:4px solid var(--verde);border-radius:var(--raio);padding:14px 16px;display:grid;gap:4px}
+.op-numero.op-atencao{border-left-color:var(--ambar)}
+.op-titulo{color:var(--suave);font-size:.86rem}
+.op-numero strong{font:600 1.35rem/1.2 var(--f-numero)}
+.op-detalhe{color:var(--apagado);font-size:.86rem;overflow-wrap:anywhere}
+.op-atencao .op-detalhe{color:var(--tinta)}
+.op-tabela{border-collapse:collapse;width:100%;max-width:22rem}
+.op-tabela caption{text-align:left;padding-bottom:6px}
+.op-tabela th,.op-tabela td{text-align:left;padding:6px 0;border-top:1px solid var(--linha)}
+.op-tabela th{color:var(--suave);font-weight:600;font-size:.86rem}
+.op-tabela td+td,.op-tabela th+th{text-align:right;font-family:var(--f-numero)}
+.op-dados{display:grid;grid-template-columns:minmax(9rem,auto) 1fr;gap:8px 16px;margin:0}
+.op-dados dt{color:var(--suave)}
+.op-dados dd{margin:0;overflow-wrap:anywhere}
+@media (max-width:520px){.op-dados{grid-template-columns:1fr;gap:2px}.op-dados dd{margin-bottom:8px}}

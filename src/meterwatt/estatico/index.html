@@ -494,6 +494,41 @@
       </article>
     </section>
 
+    <section data-rota="operacao" class="operacao" hidden>
+      <h1>Operação do servidor</h1>
+      <article class="bloco" id="op-precisa" hidden>
+        <h2>Entre com a chave de acesso</h2>
+        <p class="texto" id="op-precisa-texto"></p>
+        <div class="botoes"><button type="button" class="primario" data-acao="sair">Sair para entrar com a chave</button></div>
+      </article>
+      <div class="op-conteudo" id="op-conteudo" hidden>
+        <ul class="op-numeros" id="op-numeros" aria-label="Resumo"></ul>
+        <article class="bloco">
+          <h2 id="op-avisos-titulo">Avisos do vigia</h2>
+          <ul class="cp-lista" id="op-avisos"></ul>
+        </article>
+        <article class="bloco">
+          <h2>Medidores sem contato</h2>
+          <ul class="cp-lista" id="op-offline"></ul>
+        </article>
+        <article class="bloco">
+          <h2>Firmware</h2>
+          <table class="op-tabela" id="op-versoes"><caption class="dica">Versão em cada medidor</caption>
+            <thead><tr><th scope="col">Versão</th><th scope="col">Medidores</th></tr></thead><tbody></tbody></table>
+          <ul class="cp-lista" id="op-publicadas"></ul>
+        </article>
+        <article class="bloco">
+          <h2>Banco e cópias de segurança</h2>
+          <dl class="op-dados" id="op-banco"></dl>
+        </article>
+        <article class="bloco">
+          <h2>Servidor</h2>
+          <dl class="op-dados" id="op-servidor"></dl>
+        </article>
+        <div class="botoes"><button type="button" class="secundario" id="op-atualizar">Atualizar</button><span class="dica" id="op-quando"></span></div>
+      </div>
+    </section>
+
     <section data-rota="integracao" class="integracao" hidden>
       <h1>Home Assistant</h1>
       <article class="bloco">
@@ -658,6 +693,7 @@
         <a href="#privacidade"><span>Privacidade e seus dados</span><span class="lista-conta-extra">autorizações, cópia e exclusão</span></a>
         <a href="#politica"><span>Política de privacidade</span></a>
         <a href="#termos"><span>Termos de uso</span></a>
+        <a href="#operacao" id="conta-operacao" hidden><span>Operação do servidor</span><span class="lista-conta-extra">medidores, cópias e avisos</span></a>
       </nav>
       <div><button type="button" class="secundario" data-acao="sair">Sair da conta</button></div>
     </section>

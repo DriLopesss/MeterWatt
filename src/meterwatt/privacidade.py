@@ -380,6 +380,8 @@ class Privacidade:
             apagados["sessoes"] = conn.execute(
                 "DELETE FROM sessoes WHERE expira_em < ? OR (etapa = 'completa' AND ultimo_uso < ?)",
                 (agora, agora - c.sessao_ociosa_horas * 3600)).rowcount
+            apagados["avisos_operacao"] = conn.execute("DELETE FROM avisos_operacao WHERE instante < ?",
+                                                       (agora - 90 * 86400,)).rowcount
             apagados["tentativas"] = conn.execute("DELETE FROM tentativas WHERE instante < ?", (agora - 86400,)).rowcount
             apagados["navegadores_de_entrada"] = conn.execute(
                 "DELETE FROM aparelhos_conhecidos WHERE ultimo < ?", (agora - 400 * 86400,)).rowcount

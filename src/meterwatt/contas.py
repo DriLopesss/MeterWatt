@@ -585,6 +585,7 @@ class Contas:
             "dois_fatores": bool(sessao["totp_ativado_em"]), "codigos_backup_restantes": restantes,
             "passkeys": conn.execute("SELECT COUNT(*) FROM passkeys WHERE usuario_id = ?", (sessao["usuario_id"],)).fetchone()[0],
             "entrou_com": sessao.get("metodo") or "senha",
+            "admin": bool(conn.execute("SELECT admin FROM usuarios WHERE id = ?", (sessao["usuario_id"],)).fetchone()[0]),
             "exigir_2fa": self.p.cfg.exigir_2fa,
             "tarifa_kwh": sessao["tarifa_kwh"], "tarifa_padrao": self.p.cfg.tarifa_padrao,
             "meta_mensal_reais": sessao["meta_mensal_reais"], "ligacao": sessao["ligacao"],

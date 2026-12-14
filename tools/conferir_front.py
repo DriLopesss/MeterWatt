@@ -92,7 +92,10 @@ def main():
         c = Conferencia(args.so, args.fotos)
         with sync_playwright() as pw:
             navegador = pw.chromium.launch()
-            conferir(c, navegador, url, caixa)
+            def tornar_admin(email):     # como quem opera o servidor faria, pela linha de comando
+                subprocess.run([sys.executable, "-m", "meterwatt", "--admin", email], cwd=os.path.join(RAIZ, "src"), env=env,
+                               check=True, capture_output=True, timeout=60)
+            conferir(c, navegador, url, caixa, tornar_admin)
             navegador.close()
     finally:
         servidor.terminate()
@@ -160,7 +163,7 @@ def sem_rolagem_lateral(p):
     assert largura <= 1, f"a página rola {largura}px para o lado"
 
 
-def conferir(c, navegador, url, caixa):
+def conferir(c, navegador, url, caixa, tornar_admin=lambda email: None):
     p = nova_pagina(c, navegador, viewport={"width": 1280, "height": 900})
     email = f"teste{int(time.time())}@exemplo.com.br"
 
@@ -436,6 +439,19 @@ def conferir(c, navegador, url, caixa):
         p.wait_for_timeout(700)
         assert p.locator("section[data-rota=avisos] [role=switch]").count(), "sem preferências"
 
+    @c.item("F28", "Operação do servidor: só para administrador e, entrando com senha, pede a chave de acesso")
+    def _():
+        p.goto(url + "/#conta")
+        p.wait_for_timeout(500)
+        assert p.locator("#conta-operacao").is_hidden(), "quem não é administrador não vê o caminho"
+        tornar_admin(email)
+        p.reload()
+        visivel(p, "#conta-operacao")
+        p.click("#conta-operacao")
+        visivel(p, "#op-precisa")
+        assert p.locator("#op-conteudo").is_hidden()
+        assert "chave de acesso" in p.inner_text("#op-precisa-texto")
+
     @c.item("F23", "Sair da conta volta para a entrada e o painel pede login")
     def _():
         p.goto(url + "/#conta")
@@ -454,6 +470,22 @@ def conferir(c, navegador, url, caixa):
         visivel(p, "#botao-passkey")
         p.click("#botao-passkey")
         p.wait_for_url(re.compile(r"#painel"), timeout=8000)
+
+    @c.item("F29", "Operação do servidor: entrando com a chave, mostra medidores, firmware, cópias e avisos")
+    def _():
+        if "cdp" not in autenticador:
+            raise AssertionError("depende do F26")
+        p.goto(url + "/#operacao")
+        visivel(p, "#op-conteudo")
+        p.wait_for_function("document.querySelectorAll('#op-numeros li').length === 4")
+        texto = p.inner_text("#op-conteudo")
+        for trecho in ("Medidores online", "Cópia mais nova", "Conferência diária", "MQTT"):
+            assert trecho in texto, trecho
+        assert email not in texto, "o painel não mostra e-mail de ninguém"
+        p.wait_for_timeout(1500)            # a transição entre telas termina
+        c.foto(p, "operacao")
+        p.click("#op-atualizar")
+        visivel(p, "#op-quando")
         p.goto(url + "/#conta")
         p.wait_for_timeout(500)
         p.locator("button, a", has_text=re.compile(r"^\s*Sair\s*$")).first.click()

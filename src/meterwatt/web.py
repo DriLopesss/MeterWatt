@@ -708,6 +708,13 @@ def criar_app(plataforma):
     def economia():
         return ok(plataforma.economia.estado(g.sessao))
 
+    @app.get("/api/operacao")
+    @exige_sessao()
+    def operacao():
+        resposta, status = ok(plataforma.operacao.resumo(g.sessao))
+        resposta.headers["Cache-Control"] = "no-store"
+        return resposta, status
+
     @app.get("/api/integracao")
     @exige_sessao()
     def integracao_lista():

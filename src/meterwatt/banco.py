@@ -488,6 +488,22 @@ MIGRACOES = [
         retirado_em REAL
     ) WITHOUT ROWID;
     """,
+    # 25: painel de operação (operacao.py). Quem é administrador (só pela linha de comando do servidor), os avisos do
+    # vigia que saíram (90 dias) e o resultado da conferência diária do banco.
+    """
+    ALTER TABLE usuarios ADD COLUMN admin INTEGER NOT NULL DEFAULT 0;
+    CREATE TABLE avisos_operacao (
+        id INTEGER PRIMARY KEY,
+        tipo TEXT NOT NULL,
+        instante REAL NOT NULL
+    );
+    CREATE INDEX avisos_operacao_instante ON avisos_operacao(instante);
+    CREATE TABLE estado_operacao (
+        chave TEXT PRIMARY KEY,
+        valor TEXT NOT NULL,
+        instante REAL NOT NULL
+    ) WITHOUT ROWID;
+    """,
 ]
 
 

@@ -11,6 +11,18 @@ Um servidor só, com três peças: o site (`app`), o servidor de mensagens dos m
 - Portas abertas no firewall do servidor: **80** e **443** (site) e **8883** (medidores). A 1883 fica fechada.
 - Saída para a internet na porta 443 (as notificações vão para os serviços do Google, da Apple, da Mozilla e da Microsoft; a lista está em [`app-celular.md`](app-celular.md)).
 
+## Painel de operação
+
+Uma tela no próprio app (Conta > Operação do servidor) com o estado do servidor: medidores online e sem contato, a versão do firmware em cada um e quantos já estão na mais nova publicada, os avisos do vigia dos últimos 30 dias, a idade da cópia de segurança (local e externa), o resultado da conferência diária do banco e o tamanho dele. Não mostra e-mail, nome nem consumo de ninguém.
+
+```bash
+docker compose exec app python -m meterwatt --admin voce@exemplo.com.br     # dá o painel a uma conta
+docker compose exec app python -m meterwatt --admins                        # quem tem
+docker compose exec app python -m meterwatt --tirar-admin voce@exemplo.com.br
+```
+
+O painel só abre numa entrada **com chave de acesso** (passkey) de menos de 12 horas: crie uma em Segurança antes. Quem entra com senha vê o aviso para entrar com a chave; quem não é administrador recebe "não encontrado", como se a tela não existisse. Ligar e desligar fica na auditoria da conta.
+
 ## Passo a passo
 0. **Prepare o servidor novo** (Ubuntu 22.04/24.04 ou Debian 12), como root, com a SUA chave SSH pública (`cat ~/.ssh/id_ed25519.pub` no seu computador; sem ela, `ssh-keygen -t ed25519`):
    ```bash
