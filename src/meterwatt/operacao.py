@@ -8,6 +8,7 @@ Não mostra e-mail, nome nem consumo de ninguém: só números do servidor e o i
 """
 import json
 import os
+from urllib.parse import urlparse
 
 from . import copia, remoto
 from .erros import ErroDeNegocio
@@ -115,11 +116,15 @@ class Operacao:
             externo = {"envio_horas": horas(e.get("ultimo_envio")), "conferencia_horas": horas(e.get("ultima_conferencia")),
                        "ultimo_erro": (e.get("ultimo_erro") or "")[:200] or None}
 
+        pulso, pulso_em = self._guardado(conn, "pulso")
         fila = self.p._fila_emails
         return {
             "servidor": {"versao": self._versao(), "modo": cfg.modo, "ligado_ha_s": int(agora - self.p.ligado_em),
                          "mqtt": {None: "desligado", True: "conectado", False: "desconectado"}[self.p.mqtt_conectado],
-                         "emails_na_fila": fila.qsize() if fila is not None else 0},
+                         "emails_na_fila": fila.qsize() if fila is not None else 0,
+                         "pulso": None if not cfg.pulso_url else {
+                             "site": urlparse(cfg.pulso_url).hostname, "ha_min": None if pulso_em is None else int((agora - pulso_em) / 60),
+                             "enviado": bool(pulso and pulso["enviado"]), "motivo": pulso and pulso["motivo"]}},
             "contas": {"total": conn.execute("SELECT COUNT(*) FROM usuarios").fetchone()[0],
                        "com_medidor": conn.execute("SELECT COUNT(DISTINCT usuario_id) FROM medidores").fetchone()[0]},
             "medidores": {"total": len(linhas), "online": online, "offline": len(offline),

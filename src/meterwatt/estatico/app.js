@@ -3154,6 +3154,10 @@ function desenharOperacao(d) {
     ...linha("Ligado há", duracao(s.ligado_ha_s)),
     ...linha("MQTT", s.mqtt),
     ...linha("E-mails na fila", String(s.emails_na_fila)),
+    ...linha("Aviso de fora do ar", !s.pulso ? "não configurado (MW_PULSO_URL)"
+      : s.pulso.ha_min === null ? `para ${s.pulso.site}, ainda nenhum sinal (sai a cada 5 min)`
+      : s.pulso.enviado ? `último sinal para ${s.pulso.site} há ${duracao(s.pulso.ha_min * 60)}`
+      : `NÃO enviado há ${duracao(s.pulso.ha_min * 60)}: ${s.pulso.motivo}`),
     ...linha("Contas", `${d.contas.total} (${d.contas.com_medidor} com medidor)`));
   $("#op-quando").textContent = `Atualizado às ${new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`;
 }

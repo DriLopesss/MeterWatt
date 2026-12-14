@@ -16,7 +16,7 @@ import sys
 import threading
 import time
 
-from . import VERSAO, config, copia, remoto
+from . import VERSAO, config, copia, pulso, remoto
 
 
 def _enviar_para_fora(plataforma, arquivo, log):
@@ -30,8 +30,8 @@ def _enviar_para_fora(plataforma, arquivo, log):
 
 
 def _tarefas(plataforma, parar):
-    """A cada 5 minutos: avisos. A cada 15: limpeza de retenção. Uma vez por dia: cópia de segurança e conferência do
-    banco (integridade, tamanho e idade da cópia, com aviso pelo vigia)."""
+    """A cada 5 minutos: avisos e o pulso para o serviço de fora (MW_PULSO_URL). A cada 15: limpeza de retenção. Uma vez
+    por dia: cópia de segurança e conferência do banco (integridade, tamanho e idade da cópia, com aviso pelo vigia)."""
     log = logging.getLogger("meterwatt.tarefas")
     volta = 0
     while not parar.wait(5 * 60):
@@ -60,8 +60,14 @@ def _tarefas(plataforma, parar):
                     plataforma.vigia.notar("backup_remoto_falhou")
             if volta % 288 == 1:                  # depois da cópia, para a primeira não contar como atrasada
                 plataforma.vigia.conferir_banco()
+            rodada_ok = True
         except Exception:
             log.exception("Falha nas tarefas periódicas")
+            rodada_ok = False
+        try:
+            pulso.enviar(plataforma, rodada_ok)   # só com tudo bem: se parar de chegar, o serviço de fora avisa
+        except Exception:
+            log.exception("Falha no pulso")
         finally:
             plataforma.fechar_conexao_da_thread()
 
